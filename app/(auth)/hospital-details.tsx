@@ -14,10 +14,34 @@ import {
   Alert,
   Modal,
 } from "react-native";
-import { FontAwesome, FontAwesome5 } from "@expo/vector-icons";
+import { FontAwesome } from "@expo/vector-icons";
 import { Link, useLocalSearchParams, useRouter } from "expo-router";
 import { supabase } from "../../utils/supabase";
 
+// Define the interfaces to provide explicit types
+interface Hospital {
+  id: string;
+  name: string;
+  address: string | null;
+  image_url: string | null;
+  specialty: string | null;
+  rating: number | null;
+  location: any;
+  availability: string | null;
+  cancellation_policy: string | null;
+  services?: string[];
+  photos?: string[];
+}
+
+interface BookedSlot {
+  id: string;
+  hospital_id: string;
+  booking_date: string;
+  start_time: string;
+  end_time: string;
+}
+
+// Colors and other constants
 const colors = {
   black: "#000000",
   green: "#1E7145",
@@ -32,33 +56,54 @@ const colors = {
   darkGray: "#444444",
 };
 
-const daysOfWeek = [
-  { short: "S", full: "Sunday" },
-  { short: "M", full: "Monday" },
-  { short: "T", full: "Tuesday" },
-  { short: "W", full: "Wednesday" },
-  { short: "T", full: "Thursday" },
-  { short: "F", full: "Friday" },
-  { short: "S", full: "Saturday" },
-];
+const daysOfWeek = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-const timeSlots = [
-  "9:00 AM - 12:00 PM",
-  "12:00 PM - 3:00 PM",
-  "3:00 PM - 6:00 PM",
-  "6:00 PM - 9:00 PM",
-];
+// Helper function to generate time slots
+const generateAllHourlySlots = (): string[] => {
+  const slots: string[] = [];
+  const startHour = 9; // 9 AM
+  const endHour = 21; // 9 PM
+  for (let i = startHour; i < endHour; i++) {
+    const start = new Date(1970, 0, 1, i, 0);
+    const end = new Date(1970, 0, 1, i + 1, 0);
+
+    const formatTime = (date: Date): string => {
+      const hours = date.getHours();
+      const h = hours % 12 || 12;
+      const period = hours >= 12 ? "PM" : "AM";
+      const minutes = String(date.getMinutes()).padStart(2, "0");
+      return `${h}:${minutes} ${period}`;
+    };
+    slots.push(`${formatTime(start)} - ${formatTime(end)}`);
+  }
+  return slots;
+};
+
+const allHourlySlots = generateAllHourlySlots();
+
+// Helper function to get the next 7 days
+const getNext7Days = (): Date[] => {
+  const dates: Date[] = [];
+  for (let i = 0; i < 7; i++) {
+    const date = new Date();
+    date.setDate(date.getDate() + i);
+    dates.push(date);
+  }
+  return dates;
+};
 
 export default function HospitalDetailsScreen() {
-  const { hospitalId } = useLocalSearchParams();
-  const [hospital, setHospital] = useState<any>(null);
+  const { hospitalId } = useLocalSearchParams<{ hospitalId: string }>();
+  const [hospital, setHospital] = useState<Hospital | null>(null);
+  const [bookedSlots, setBookedSlots] = useState<BookedSlot[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [isBookingModalVisible, setIsBookingModalVisible] = useState(false);
-  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [selectedTime, setSelectedTime] = useState<string | null>(null);
   const router = useRouter();
 
+  // Fetches hospital details and booked slots
   useEffect(() => {
     const fetchHospitalDetails = async () => {
       if (!hospitalId) {
@@ -78,7 +123,7 @@ export default function HospitalDetailsScreen() {
         }
 
         if (data) {
-          setHospital(data);
+          setHospital(data as Hospital);
         } else {
           Alert.alert("Error", "Hospital not found.");
         }
@@ -92,23 +137,128 @@ export default function HospitalDetailsScreen() {
     fetchHospitalDetails();
   }, [hospitalId]);
 
-  const handleBookNow = () => {
-    setIsBookingModalVisible(true);
+  // Fetches booked slots for the selected date
+  useEffect(() => {
+    const fetchBookedSlots = async () => {
+      if (hospital && selectedDate) {
+        const { data, error } = await supabase
+          .from("slot_user")
+          .select("id, hospital_id, booking_date, start_time, end_time")
+          .eq("hospital_id", hospital.id)
+          .eq("booking_date", selectedDate.toISOString().split("T")[0]);
+
+        if (error) {
+          console.error("Error fetching booked slots:", error);
+        } else {
+          setBookedSlots(data as BookedSlot[]);
+        }
+      }
+    };
+    fetchBookedSlots();
+  }, [hospital, selectedDate]);
+
+  const isSlotBooked = (timeSlot: string): boolean => {
+    const [start] = timeSlot.split(" - ");
+    if (!start) return false;
+
+    const [timeStr, period] = start.split(" ");
+    if (!timeStr || !period) return false;
+
+    let [hours, minutes] = timeStr.split(":").map(Number);
+
+    if (period === "PM" && hours !== 12) {
+      hours += 12;
+    }
+    if (period === "AM" && hours === 12) {
+      hours = 0;
+    }
+    const slotHourMinute = `${String(hours).padStart(2, "0")}:${String(
+      minutes
+    ).padStart(2, "0")}`;
+
+    return bookedSlots.some((slot) => {
+      if (!slot || !slot.start_time) return false;
+      const bookedSlotTime = slot.start_time.substring(0, 5); // Get HH:MM
+      return bookedSlotTime === slotHourMinute;
+    });
   };
 
-  const handleConfirmBooking = () => {
-    if (hospital && selectedDay && selectedTime) {
-      setIsBookingModalVisible(false);
-      router.push({
-        pathname: "/(auth)/BookingConfirmationScreen",
-        params: {
-          hospitalName: hospital.name,
-          bookingDay: selectedDay,
-          bookingTime: selectedTime,
+  const handleBookNow = () => {
+    setIsBookingModalVisible(true);
+    setSelectedDate(new Date()); // Default to today's date
+  };
+
+  const handleTimeSlotPress = (time: string) => {
+    if (isSlotBooked(time)) {
+      Alert.alert(
+        "Slot Booked",
+        "This time slot is already booked. Please choose another one."
+      );
+      return;
+    }
+    setSelectedTime(time);
+  };
+
+  const handleConfirmBooking = async () => {
+    if (hospital && selectedDate && selectedTime) {
+      const [startStr, endStr] = selectedTime.split(" - ");
+      if (!startStr || !endStr) {
+        Alert.alert("Error", "Invalid time slot format.");
+        return;
+      }
+
+      const parseTime = (timeStr: string): string => {
+        const [time, period] = timeStr.split(" ");
+        let [hours, minutes] = time.split(":").map(Number);
+        if (period === "PM" && hours !== 12) hours += 12;
+        if (period === "AM" && hours === 12) hours = 0;
+        return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(
+          2,
+          "0"
+        )}:00`;
+      };
+
+      const startTime = parseTime(startStr);
+      const endTime = parseTime(endStr);
+      const bookingDate = selectedDate.toISOString().split("T")[0];
+
+      const { data: userData, error: userError } =
+        await supabase.auth.getUser();
+      if (userError || !userData?.user) {
+        Alert.alert(
+          "Error",
+          "User not logged in. Please log in to book a slot."
+        );
+        return;
+      }
+      const userId = userData.user.id;
+
+      const { data, error } = await supabase.from("slot_user").insert([
+        {
+          user_id: userId,
+          hospital_id: hospital.id,
+          booking_date: bookingDate,
+          start_time: startTime,
+          end_time: endTime,
         },
-      });
-      setSelectedDay(null);
-      setSelectedTime(null);
+      ]);
+
+      if (error) {
+        console.error("Error confirming booking:", error);
+        Alert.alert("Booking Failed", "Please try again.");
+      } else {
+        setIsBookingModalVisible(false);
+        router.push({
+          pathname: "/(auth)/BookingConfirmationScreen",
+          params: {
+            hospitalName: hospital.name,
+            bookingDay: daysOfWeek[selectedDate.getDay()],
+            bookingTime: selectedTime,
+          },
+        });
+        setSelectedDate(null);
+        setSelectedTime(null);
+      }
     } else {
       Alert.alert("Error", "Please select a day and a time slot.");
     }
@@ -129,6 +279,8 @@ export default function HospitalDetailsScreen() {
       </View>
     );
   }
+
+  const next7Days = getNext7Days();
 
   return (
     <>
@@ -177,7 +329,7 @@ export default function HospitalDetailsScreen() {
                 style={styles.photoCarousel}
               >
                 {hospital.photos && hospital.photos.length > 0 ? (
-                  hospital.photos.map((photoUrl: string, index: number) => (
+                  hospital.photos.map((photoUrl, index) => (
                     <TouchableOpacity
                       key={index}
                       onPress={() => setSelectedImage(photoUrl)}
@@ -197,7 +349,7 @@ export default function HospitalDetailsScreen() {
 
               <Text style={styles.sectionTitle}>Services</Text>
               {hospital.services && hospital.services.length > 0 ? (
-                hospital.services.map((service: string, index: number) => (
+                hospital.services.map((service, index) => (
                   <View key={index} style={styles.serviceItem}>
                     <FontAwesome
                       name="check-circle-o"
@@ -267,7 +419,7 @@ export default function HospitalDetailsScreen() {
         visible={isBookingModalVisible}
         onRequestClose={() => setIsBookingModalVisible(false)}
       >
-        <View style={styles.bookingModalOverlay}>
+        <View style={styles.modalOverlay}>
           <View style={styles.modalContentNew}>
             {hospital && (
               <View style={styles.modalHospitalInfo}>
@@ -288,52 +440,81 @@ export default function HospitalDetailsScreen() {
 
             <View style={styles.separator} />
 
-            <Text style={styles.sectionTitleModal}>Select Day</Text>
-            <View style={styles.daySelectionContainerNew}>
-              {daysOfWeek.map((day) => (
-                <TouchableOpacity
-                  key={day.full}
-                  style={[
-                    styles.dayButtonNew,
-                    selectedDay === day.full && styles.dayButtonSelectedNew,
-                  ]}
-                  onPress={() => setSelectedDay(day.full)}
-                >
-                  <Text
+            <Text style={styles.sectionTitleModal}>Select Date</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.daySelectionContainerNew}
+            >
+              {next7Days.map((date, i) => {
+                const dayName = daysOfWeek[date.getDay()];
+                const dayNumber = date.getDate();
+                const isSelected =
+                  selectedDate &&
+                  date.toDateString() === selectedDate.toDateString();
+
+                return (
+                  <TouchableOpacity
+                    key={date.toDateString()}
                     style={[
-                      styles.dayButtonTextNew,
-                      selectedDay === day.full &&
-                        styles.dayButtonTextSelectedNew,
+                      styles.dayButtonNew,
+                      { marginHorizontal: 5 },
+                      isSelected && styles.dayButtonSelectedNew,
                     ]}
+                    onPress={() => setSelectedDate(date)}
                   >
-                    {day.short}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
+                    <Text
+                      style={[
+                        styles.dayButtonTextNew,
+                        isSelected && styles.dayButtonTextSelectedNew,
+                      ]}
+                    >
+                      {dayName}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.dayNumberText,
+                        isSelected && styles.dayButtonTextSelectedNew,
+                      ]}
+                    >
+                      {dayNumber}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
 
             <Text style={styles.sectionTitleModal}>Select Time Slot</Text>
-            <View style={styles.timeSelectionContainerNew}>
-              {timeSlots.map((time) => (
-                <TouchableOpacity
-                  key={time}
-                  style={[
-                    styles.timeButtonNew,
-                    selectedTime === time && styles.timeButtonSelectedNew,
-                  ]}
-                  onPress={() => setSelectedTime(time)}
-                >
-                  <Text
-                    style={[
-                      styles.timeButtonTextNew,
-                      selectedTime === time && styles.timeButtonTextSelectedNew,
-                    ]}
-                  >
-                    {time}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
+            <ScrollView style={styles.timeSelectionScrollView}>
+              <View style={styles.timeSelectionContainerNew}>
+                {allHourlySlots.map((time) => {
+                  const isBooked = isSlotBooked(time);
+                  return (
+                    <TouchableOpacity
+                      key={time}
+                      style={[
+                        styles.timeButtonNew,
+                        selectedTime === time && styles.timeButtonSelectedNew,
+                        isBooked && styles.timeButtonBookedRed,
+                      ]}
+                      onPress={() => handleTimeSlotPress(time)}
+                      disabled={isBooked}
+                    >
+                      <Text
+                        style={[
+                          styles.timeButtonTextNew,
+                          selectedTime === time &&
+                            styles.timeButtonTextSelectedNew,
+                          isBooked && styles.timeButtonTextBookedRed,
+                        ]}
+                      >
+                        {time}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </ScrollView>
 
             <TouchableOpacity
               style={styles.confirmButtonNew}
@@ -493,10 +674,9 @@ const styles = StyleSheet.create({
     fontStyle: "italic",
     paddingLeft: 20,
   },
-  // Separate styles for each modal
   fullScreenImageModalContainer: {
     flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.9)", // Black, slightly transparent background
+    backgroundColor: "rgba(0, 0, 0, 0.9)",
     justifyContent: "center",
     alignItems: "center",
     marginTop:
@@ -512,7 +692,7 @@ const styles = StyleSheet.create({
     right: 20,
     zIndex: 1,
   },
-  bookingModalOverlay: {
+  modalOverlay: {
     flex: 1,
     backgroundColor: "rgba(0, 0, 0, 0.5)",
     justifyContent: "flex-end",
@@ -568,14 +748,13 @@ const styles = StyleSheet.create({
   },
   daySelectionContainerNew: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    width: "100%",
     marginBottom: 20,
+    width: "100%",
   },
   dayButtonNew: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 60,
+    height: 60,
+    borderRadius: 10,
     justifyContent: "center",
     alignItems: "center",
     borderWidth: 1,
@@ -592,6 +771,15 @@ const styles = StyleSheet.create({
   },
   dayButtonTextSelectedNew: {
     color: colors.white,
+  },
+  dayNumberText: {
+    fontSize: 12,
+    color: colors.darkGray,
+    marginTop: 2,
+  },
+  timeSelectionScrollView: {
+    maxHeight: 200,
+    width: "100%",
   },
   timeSelectionContainerNew: {
     width: "100%",
@@ -613,12 +801,19 @@ const styles = StyleSheet.create({
     backgroundColor: colors.green,
     borderColor: colors.green,
   },
+  timeButtonBookedRed: {
+    backgroundColor: colors.red,
+    borderColor: colors.red,
+  },
   timeButtonTextNew: {
     color: colors.black,
     fontSize: 12,
     fontWeight: "600",
   },
   timeButtonTextSelectedNew: {
+    color: colors.white,
+  },
+  timeButtonTextBookedRed: {
     color: colors.white,
   },
   confirmButtonNew: {

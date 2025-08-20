@@ -16,12 +16,19 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
+  FlatList,
 } from "react-native";
 import { FontAwesome, Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import { Link, useFocusEffect } from "expo-router";
 import { supabase } from "../../utils/supabase";
 import SidePanel from "../../components/SidePanel";
 import { useAuth } from "../../context/AuthContext";
+import { debounce } from "lodash";
+import * as SecureStore from "expo-secure-store";
+import EventsScreen from "../../components/EventsScreen";
+import GalleryScreen from "./Gallery";
+import MedicinesHome from "./medicines_home";
 
 const colors = {
   black: "#000000",
@@ -52,6 +59,8 @@ export default function HomeScreen() {
     loading: authLoading,
   } = useAuth();
 
+  const [userName, setUserName] = useState<string | null>(null);
+  const [greeting, setGreeting] = useState("");
   const [topHospitals, setTopHospitals] = useState<Hospital[]>([]);
   const [nearbyHospitals, setNearbyHospitals] = useState<Hospital[]>([]);
   const [allHospitals, setAllHospitals] = useState<Hospital[]>([]);
@@ -62,7 +71,7 @@ export default function HomeScreen() {
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
 
-  const scrollRef = useRef<ScrollView>(null);
+  const bannerScrollRef = useRef<ScrollView>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const animatedValue = useRef(new Animated.Value(0)).current;
 
@@ -89,6 +98,39 @@ export default function HomeScreen() {
       image: require("../../assets/images/4.png"),
       label: "Support",
       href: "/(auth)/support",
+    },
+  ];
+
+  const newInfoButtons = [
+    {
+      label: "Medicines",
+      icon: "medkit",
+      href: "/(auth)/MedicinesScreen",
+    },
+    {
+      label: "Treatments",
+      icon: "hospital-o",
+      href: "/(auth)/TreatmentsScreen",
+    },
+    {
+      label: "About Us",
+      icon: "users",
+      href: "/(auth)/about-us",
+    },
+    {
+      label: "Therapies",
+      icon: "th-list",
+      href: "/(auth)/services",
+    },
+    {
+      label: "Our Services",
+      icon: "stethoscope",
+      href: "/(auth)/services",
+    },
+    {
+      label: "Orders",
+      icon: "shopping-bag",
+      href: "/(auth)/orders",
     },
   ];
 
@@ -131,13 +173,61 @@ export default function HomeScreen() {
     "Puducherry",
   ];
 
+  const getGreeting = () => {
+    const hour = new Date().getHours();
+    if (hour < 12) {
+      return "Good Morning";
+    }
+    if (hour < 18) {
+      return "Good Afternoon";
+    }
+    return "Good Evening";
+  };
+
+  const fetchUserName = async () => {
+    try {
+      const storedName = await SecureStore.getItemAsync("user_name");
+      if (storedName) {
+        setUserName(storedName);
+      }
+
+      const { data: userSession, error: sessionError } =
+        await supabase.auth.getSession();
+
+      if (sessionError) throw sessionError;
+
+      if (userSession?.session?.user) {
+        const { data: userData, error: userError } = await supabase
+          .from("users")
+          .select("name")
+          .eq("id", userSession.session.user.id)
+          .single();
+
+        if (userError) throw userError;
+
+        if (userData?.name) {
+          setUserName(userData.name);
+          await SecureStore.setItemAsync("user_name", userData.name);
+        } else {
+          setUserName(mobileNumber || "User");
+          Alert.alert(
+            "Update Profile",
+            "Please update your name in the profile section."
+          );
+        }
+      }
+    } catch (e: any) {
+      console.error("Error fetching user name:", e.message);
+      setUserName(mobileNumber || "User");
+    }
+  };
+
   const fetchTopHospitals = useCallback(async () => {
     setLoadingTop(true);
     try {
       const { data, error } = await supabase
         .from("top_hospitals")
-        .select("id, name, address, specialty, rating, image_url")
-        .order("rating", { ascending: false });
+        .select("id, name, address, specialty, rating, image_url");
 
       if (error) throw error;
       setTopHospitals(data || []);
@@ -224,7 +314,7 @@ export default function HomeScreen() {
     if (banners.length > 0) {
       const interval = setInterval(() => {
         const nextIndex = (currentIndex + 1) % banners.length;
-        scrollRef.current?.scrollTo({
+        bannerScrollRef.current?.scrollTo({
           x: nextIndex * width,
           animated: true,
         });
@@ -234,23 +324,19 @@ export default function HomeScreen() {
     }
   }, [currentIndex, banners.length]);
 
-  useEffect(() => {
-    const handler = setTimeout(() => {
+  const debouncedFetch = useCallback(
+    debounce(() => {
       fetchTopHospitals();
       fetchNearbyHospitals();
       fetchAllHospitals();
-    }, 500);
+    }, 500),
+    []
+  );
 
-    return () => {
-      clearTimeout(handler);
-    };
-  }, [
-    searchQuery,
-    selectedState,
-    fetchTopHospitals,
-    fetchNearbyHospitals,
-    fetchAllHospitals,
-  ]);
+  useEffect(() => {
+    debouncedFetch();
+    return () => debouncedFetch.cancel();
+  }, [searchQuery, selectedState, debouncedFetch]);
 
   useEffect(() => {
     const fetchBanners = async () => {
@@ -266,6 +352,11 @@ export default function HomeScreen() {
       }
     };
     fetchBanners();
+  }, []);
+
+  useEffect(() => {
+    setGreeting(getGreeting());
+    fetchUserName();
   }, []);
 
   useFocusEffect(
@@ -327,14 +418,14 @@ export default function HomeScreen() {
     setSelectedState(state);
   };
 
-  // Corrected logic: Filter top hospitals only by search query, not by state.
   const filteredTopHospitals = topHospitals.filter((hospital) => {
     const lowerCaseQuery = searchQuery.toLowerCase();
-    return (
+    const matchesQuery =
       hospital.name?.toLowerCase().includes(lowerCaseQuery) ||
       hospital.specialty?.toLowerCase().includes(lowerCaseQuery) ||
-      hospital.address?.toLowerCase().includes(lowerCaseQuery)
-    );
+      hospital.address?.toLowerCase().includes(lowerCaseQuery);
+
+    return matchesQuery;
   });
 
   const filteredNearbyHospitals = nearbyHospitals
@@ -393,6 +484,103 @@ export default function HomeScreen() {
       return stateComparison;
     });
 
+  const limitedAllHospitals = filteredAndSortedAllHospitals.slice(0, 3);
+
+  const clearSearch = () => {
+    setSearchQuery("");
+  };
+
+  const renderTopHospitals = () => {
+    if (loadingTop) {
+      return (
+        <ActivityIndicator
+          size="small"
+          color="#1E7145"
+          style={styles.listLoader}
+        />
+      );
+    }
+    if (filteredTopHospitals.length === 0) {
+      return <Text style={styles.noDataText}>No top hospitals found.</Text>;
+    }
+    return (
+      <FlatList
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        data={filteredTopHospitals}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item: hospital }) => (
+          <Link
+            href={{
+              pathname: "/(auth)/hospital-details",
+              params: { hospitalId: hospital.id },
+            }}
+            asChild
+          >
+            <TouchableOpacity style={styles.hospitalCard}>
+              <Image
+                source={{ uri: hospital.image_url }}
+                style={styles.hospitalImage}
+              />
+              <Text style={styles.hospitalName}>{hospital.name}</Text>
+              <Text style={styles.hospitalAddress}>{hospital.specialty}</Text>
+            </TouchableOpacity>
+          </Link>
+        )}
+        contentContainerStyle={styles.hospitalList}
+      />
+    );
+  };
+
+  const renderAllHospitals = () => {
+    if (loadingAll) {
+      return (
+        <ActivityIndicator
+          size="small"
+          color="#1E7145"
+          style={styles.listLoader}
+        />
+      );
+    }
+    if (limitedAllHospitals.length === 0) {
+      return (
+        <Text style={styles.noDataText}>
+          No hospitals found with these criteria.
+        </Text>
+      );
+    }
+    return (
+      <FlatList
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        data={limitedAllHospitals}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item: hospital }) => (
+          <Link
+            href={{
+              pathname: "/(auth)/hospital-details",
+              params: { hospitalId: hospital.id },
+            }}
+            asChild
+          >
+            <TouchableOpacity style={styles.hospitalCard}>
+              <Image
+                source={{ uri: hospital.image_url }}
+                style={styles.hospitalImage}
+              />
+              <Text style={styles.hospitalName}>{hospital.name}</Text>
+              <Text style={styles.hospitalAddress}>{hospital.specialty}</Text>
+              {hospital.state && (
+                <Text style={styles.hospitalState}>{hospital.state}</Text>
+              )}
+            </TouchableOpacity>
+          </Link>
+        )}
+        contentContainerStyle={styles.hospitalList}
+      />
+    );
+  };
+
   return (
     <>
       <SafeAreaView style={styles.container}>
@@ -401,71 +589,86 @@ export default function HomeScreen() {
           style={styles.imageBackground}
           imageStyle={{ resizeMode: "cover" }}
         >
-          <View style={styles.header}>
-            <TouchableOpacity onPress={handlePanelOpen} activeOpacity={0.8}>
-              <View style={styles.headerInfoContainer}>
-                <View style={styles.headerRow}>
-                  <FontAwesome
-                    name="user-circle-o"
-                    size={16}
-                    color={colors.black}
-                    style={styles.icon}
-                  />
-                  <Text style={styles.headerLocation}>
-                    {authLoading ? "Loading..." : mobileNumber || "Not found"}
-                  </Text>
-                </View>
-                <View style={styles.headerRow}>
-                  <FontAwesome
-                    name="location-arrow"
-                    size={12}
-                    color={colors.gray}
-                    style={styles.icon}
-                  />
-                  <Text style={styles.headerAddress}>
-                    {authLoading
-                      ? "Getting your location..."
-                      : currentAddress || "Address not found"}
-                  </Text>
-                </View>
-              </View>
-            </TouchableOpacity>
-            <Link href="/(auth)/NotificationsScreen" asChild>
-              <TouchableOpacity style={styles.notificationIcon}>
-                <Animated.View style={notificationIconStyle}>
-                  <FontAwesome name="bell-o" size={24} color={colors.black} />
-                </Animated.View>
-                {unreadNotifications > 0 && (
-                  <View style={styles.notificationBadge}>
-                    <Text style={styles.notificationText}>
-                      {unreadNotifications > 99 ? "99+" : unreadNotifications}
-                    </Text>
-                  </View>
-                )}
-              </TouchableOpacity>
-            </Link>
-          </View>
-          <View style={styles.searchContainer}>
-            <View style={styles.searchIconCircle}>
-              <Ionicons name="search-sharp" size={20} color={colors.white} />
-            </View>
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Find your suitable Doctor!"
-              placeholderTextColor={colors.gray}
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-            />
-          </View>
+          {/* Main ScrollView for all content */}
           <ScrollView
-            contentContainerStyle={styles.mainContent}
+            style={styles.mainContent}
             showsVerticalScrollIndicator={false}
           >
+            {/* Header section */}
+            <View style={styles.header}>
+              <TouchableOpacity onPress={handlePanelOpen} activeOpacity={0.8}>
+                <View style={styles.headerInfoContainer}>
+                  <Text style={styles.greetingText}>{greeting}</Text>
+                  <View style={styles.headerRow}>
+                    <FontAwesome
+                      name="user-circle-o"
+                      size={16}
+                      color={colors.black}
+                      style={styles.icon}
+                    />
+                    <Text style={styles.headerLocation}>
+                      {authLoading ? "Loading..." : userName || "User"}
+                    </Text>
+                  </View>
+                  <View style={styles.headerRow}>
+                    <FontAwesome
+                      name="location-arrow"
+                      size={12}
+                      color={colors.gray}
+                      style={styles.icon}
+                    />
+                    <Text style={styles.headerAddress}>
+                      {authLoading
+                        ? "Getting your location..."
+                        : currentAddress || "Address not found"}
+                    </Text>
+                  </View>
+                </View>
+              </TouchableOpacity>
+              <Link href="/(auth)/NotificationsScreen" asChild>
+                <TouchableOpacity style={styles.notificationIcon}>
+                  <Animated.View style={notificationIconStyle}>
+                    <FontAwesome name="bell-o" size={24} color={colors.black} />
+                  </Animated.View>
+                  {unreadNotifications > 0 && (
+                    <View style={styles.notificationBadge}>
+                      <Text style={styles.notificationText}>
+                        {unreadNotifications > 99 ? "99+" : unreadNotifications}
+                      </Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+              </Link>
+            </View>
+            <View style={styles.searchContainer}>
+              <View style={styles.searchIconCircle}>
+                <Ionicons name="search-sharp" size={20} color={colors.white} />
+              </View>
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Find your suitable Doctor!"
+                placeholderTextColor={colors.gray}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+              />
+              {searchQuery.length > 0 && (
+                <TouchableOpacity
+                  onPress={clearSearch}
+                  style={styles.clearButton}
+                >
+                  <Ionicons
+                    name="close-circle-sharp"
+                    size={20}
+                    color={colors.gray}
+                  />
+                </TouchableOpacity>
+              )}
+            </View>
             <ScrollView
               horizontal
               pagingEnabled
               showsHorizontalScrollIndicator={false}
-              ref={scrollRef}
+              ref={bannerScrollRef}
               style={styles.bannerScrollView}
             >
               {banners.length > 0 ? (
@@ -498,7 +701,42 @@ export default function HomeScreen() {
                 </Link>
               ))}
             </View>
-            <Text style={styles.sectionTitle}>Filter by State</Text>
+            <View style={styles.infoButtonsContainer}>
+              {newInfoButtons.map((button, index) => (
+                <Link key={index} href={button.href as never} asChild>
+                  <TouchableOpacity
+                    activeOpacity={0.5}
+                    style={styles.infoButtonTouchable}
+                  >
+                    <LinearGradient
+                      colors={[colors.green, colors.white]}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={styles.infoButton}
+                    >
+                      <FontAwesome
+                        name={
+                          button.icon as
+                            | "medkit"
+                            | "hospital-o"
+                            | "users"
+                            | "th-list"
+                            | "stethoscope"
+                            | "shopping-bag"
+                        }
+                        size={20}
+                        color={colors.white}
+                        style={styles.buttonIcon}
+                      />
+                      <Text style={styles.infoButtonText}>{button.label}</Text>
+                    </LinearGradient>
+                  </TouchableOpacity>
+                </Link>
+              ))}
+            </View>
+            <Text style={[styles.sectionTitle, styles.sectionTitleMargin]}>
+              Filter by State
+            </Text>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -540,97 +778,48 @@ export default function HomeScreen() {
                 </TouchableOpacity>
               ))}
             </ScrollView>
-            <Text style={[styles.sectionTitle, { marginTop: 20 }]}>
+            <Text
+              style={[
+                styles.sectionTitle,
+                styles.sectionTitleMargin,
+                { marginTop: 20 },
+              ]}
+            >
               Top Hospitals
             </Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.hospitalList}
-            >
-              {loadingTop ? (
-                <ActivityIndicator
-                  size="small"
-                  color="#1E7145"
-                  style={styles.listLoader}
-                />
-              ) : filteredTopHospitals.length > 0 ? (
-                filteredTopHospitals.map((hospital: Hospital) => (
-                  <Link
-                    key={hospital.id}
-                    href={{
-                      pathname: "/(auth)/hospital-details",
-                      params: { hospitalId: hospital.id },
-                    }}
-                    asChild
-                  >
-                    <TouchableOpacity style={styles.hospitalCard}>
-                      <Image
-                        source={{ uri: hospital.image_url }}
-                        style={styles.hospitalImage}
-                      />
-                      <Text style={styles.hospitalName}>{hospital.name}</Text>
-                      <Text style={styles.hospitalAddress}>
-                        {hospital.specialty}
-                      </Text>
-                    </TouchableOpacity>
-                  </Link>
-                ))
-              ) : (
-                <Text style={styles.noDataText}>No top hospitals found.</Text>
-              )}
-            </ScrollView>
+            {renderTopHospitals()}
 
-            <Text style={[styles.sectionTitle, { marginTop: 20 }]}>
-              All Hospitals
-            </Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.hospitalList}
-            >
-              {loadingAll ? (
-                <ActivityIndicator
-                  size="small"
-                  color="#1E7145"
-                  style={styles.listLoader}
-                />
-              ) : filteredAndSortedAllHospitals.length > 0 ? (
-                filteredAndSortedAllHospitals.map((hospital: Hospital) => (
-                  <Link
-                    key={hospital.id}
-                    href={{
-                      pathname: "/(auth)/hospital-details",
-                      params: { hospitalId: hospital.id },
-                    }}
-                    asChild
-                  >
-                    <TouchableOpacity style={styles.hospitalCard}>
-                      <Image
-                        source={{ uri: hospital.image_url }}
-                        style={styles.hospitalImage}
-                      />
-                      <Text style={styles.hospitalName}>{hospital.name}</Text>
-                      <Text style={styles.hospitalAddress}>
-                        {hospital.specialty}
-                      </Text>
-                      {hospital.state && (
-                        <Text style={styles.hospitalState}>
-                          {hospital.state}
-                        </Text>
-                      )}
-                    </TouchableOpacity>
-                  </Link>
-                ))
-              ) : (
-                <Text style={styles.noDataText}>
-                  No hospitals found with these criteria.
-                </Text>
+            <View style={styles.allHospitalsHeader}>
+              <Text style={[styles.sectionTitle, { marginTop: 20 }]}>
+                All Hospitals
+              </Text>
+              {filteredAndSortedAllHospitals.length > 3 && (
+                <Link href="/(auth)/hospitals-list" asChild>
+                  <TouchableOpacity style={styles.viewMoreButton}>
+                    <Text style={styles.viewMoreText}>View More</Text>
+                    <Ionicons
+                      name="chevron-forward-outline"
+                      size={16}
+                      color={colors.green}
+                      style={styles.viewMoreIcon}
+                    />
+                  </TouchableOpacity>
+                </Link>
               )}
-            </ScrollView>
+            </View>
+            {renderAllHospitals()}
+            <View style={styles.sectionHeader}>
+              <TouchableOpacity
+                style={styles.viewMoreButton}
+              ></TouchableOpacity>
+            </View>
+            <EventsScreen />
+            <MedicinesHome />
+            <GalleryScreen />
           </ScrollView>
         </ImageBackground>
       </SafeAreaView>
+
       <SidePanel
         mobileNumber={mobileNumber || ""}
         isOpen={isPanelOpen}
@@ -649,6 +838,20 @@ const styles = StyleSheet.create({
   imageBackground: {
     flex: 1,
   },
+  sectionHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginHorizontal: 20,
+    marginTop: 20,
+    marginBottom: 10,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: "bold",
+    color: colors.black,
+  },
+
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -661,6 +864,11 @@ const styles = StyleSheet.create({
   headerInfoContainer: {
     flexDirection: "column",
     justifyContent: "center",
+  },
+  greetingText: {
+    fontSize: 20,
+    fontWeight: "bold",
+    color: colors.black,
   },
   headerRow: {
     flexDirection: "row",
@@ -721,10 +929,21 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginRight: 10,
   },
+  viewMoreButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  viewMoreIcon: {
+    marginTop: 2,
+  },
   searchInput: {
     flex: 1,
     fontSize: 16,
     color: colors.black,
+  },
+  clearButton: {
+    padding: 5,
   },
   mainContent: {
     paddingBottom: 20,
@@ -774,12 +993,50 @@ const styles = StyleSheet.create({
     height: 30,
     resizeMode: "contain",
   },
-  sectionTitle: {
-    fontSize: 18,
+  infoButtonsContainer: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    marginHorizontal: 20,
+    marginBottom: 20,
+  },
+  infoButtonTouchable: {
+    width: "48%",
+    marginBottom: 15,
+  },
+  infoButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 15,
+    paddingHorizontal: 10,
+    borderRadius: 50,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 3,
+    elevation: 3,
+    gap: 8,
+  },
+  infoButtonText: {
+    color: colors.green,
+    fontSize: 14,
     fontWeight: "bold",
-    color: colors.black,
+    textAlign: "center",
+  },
+  buttonIcon: {},
+  allHospitalsHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginHorizontal: 20,
+    marginTop: 20,
     marginBottom: 10,
-    marginLeft: 20,
+  },
+  viewMoreText: {
+    color: colors.green,
+    fontWeight: "bold",
+    fontSize: 14,
   },
   stateScrollView: {
     paddingHorizontal: 15,
@@ -861,5 +1118,8 @@ const styles = StyleSheet.create({
     flex: 1,
     marginHorizontal: 20,
     height: 100,
+  },
+  sectionTitleMargin: {
+    marginLeft: 20,
   },
 });

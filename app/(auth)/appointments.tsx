@@ -40,6 +40,16 @@ interface Appointment {
   created_at: string;
 }
 
+interface HospitalSlot {
+  id: string;
+  user_id: string;
+  hospital_id: string;
+  booking_date: string;
+  start_time: string;
+  end_time: string;
+  created_at: string;
+}
+
 export default function AppointmentsScreen() {
   const router = useRouter();
   const [name, setName] = useState("");
@@ -51,17 +61,20 @@ export default function AppointmentsScreen() {
   const [documentUri, setDocumentUri] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [isBooking, setIsBooking] = useState(false);
-  // Change state from a single appointment to an array of appointments
   const [allAppointments, setAllAppointments] = useState<Appointment[]>([]);
-  // New loading state for fetching the appointment
   const [loadingAppointments, setLoadingAppointments] = useState(true);
+
+  // New state for hospital slots and loading
+  const [hospitalSlots, setHospitalSlots] = useState<HospitalSlot[]>([]);
+  const [loadingHospitalSlots, setLoadingHospitalSlots] = useState(true);
 
   useEffect(() => {
     fetchAllAppointments();
+    fetchHospitalSlots();
   }, []);
 
   const fetchAllAppointments = async () => {
-    setLoadingAppointments(true); // Start loading
+    setLoadingAppointments(true);
     try {
       const {
         data: { user },
@@ -92,7 +105,43 @@ export default function AppointmentsScreen() {
       console.error("Error fetching all appointments:", e);
       Alert.alert("Error", "Could not load your appointments.");
     } finally {
-      setLoadingAppointments(false); // Stop loading
+      setLoadingAppointments(false);
+    }
+  };
+
+  const fetchHospitalSlots = async () => {
+    setLoadingHospitalSlots(true);
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (!user) {
+        setHospitalSlots([]);
+        setLoadingHospitalSlots(false);
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from("slot_user")
+        .select("*")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false });
+
+      if (error && error.code !== "PGRST116") {
+        throw error;
+      }
+
+      if (data) {
+        setHospitalSlots(data as HospitalSlot[]);
+      } else {
+        setHospitalSlots([]);
+      }
+    } catch (e) {
+      console.error("Error fetching hospital slots:", e);
+      Alert.alert("Error", "Could not load your hospital bookings.");
+    } finally {
+      setLoadingHospitalSlots(false);
     }
   };
 
@@ -169,7 +218,6 @@ export default function AppointmentsScreen() {
 
       Alert.alert("Success", "Appointment booked successfully!");
       setIsBooking(false);
-      // Fetch all appointments again to update the list
       fetchAllAppointments();
       resetForm();
     } catch (e) {
@@ -243,6 +291,55 @@ export default function AppointmentsScreen() {
         <Text style={styles.problemDescriptionText}>
           {appointment.problem_description || "N/A"}
         </Text>
+      </View>
+    </View>
+  );
+
+  const renderHospitalSlotCard = (slot: HospitalSlot) => (
+    <View key={slot.id} style={styles.appointmentCard}>
+      <View style={styles.cardHeader}>
+        <MaterialCommunityIcons
+          name="hospital-box"
+          size={20}
+          color={colors.green}
+          style={styles.cardIcon}
+        />
+        <Text style={styles.appointmentName}>Hospital Appointment</Text>
+      </View>
+      <View style={styles.cardDivider} />
+      <View style={styles.cardBody}>
+        <View style={styles.detailRow}>
+          <FontAwesome
+            name="calendar"
+            size={16}
+            color={colors.darkGreen}
+            style={styles.detailIcon}
+          />
+          <Text style={styles.appointmentDetails}>
+            Date: {new Date(slot.booking_date).toLocaleDateString()}
+          </Text>
+        </View>
+        <View style={styles.detailRow}>
+          <FontAwesome
+            name="clock-o"
+            size={16}
+            color={colors.darkGreen}
+            style={styles.detailIcon}
+          />
+          <Text style={styles.appointmentDetails}>
+            Time: {slot.start_time.substring(0, 5)} -{" "}
+            {slot.end_time.substring(0, 5)}
+          </Text>
+        </View>
+        <View style={styles.detailRow}>
+          <FontAwesome
+            name="info-circle"
+            size={16}
+            color={colors.darkGreen}
+            style={styles.detailIcon}
+          />
+          <Text style={styles.appointmentDetails}>Status: Confirmed </Text>
+        </View>
       </View>
     </View>
   );
@@ -333,7 +430,22 @@ export default function AppointmentsScreen() {
               </View>
             ) : (
               <View>
-                <Text style={styles.sectionTitle}>All Your Appointments</Text>
+                <Text style={styles.sectionTitle}>
+                  My Hospital Appointments
+                </Text>
+                {loadingHospitalSlots ? (
+                  <View style={styles.loadingContainer}>
+                    <ActivityIndicator size="large" color={colors.green} />
+                  </View>
+                ) : hospitalSlots.length > 0 ? (
+                  hospitalSlots.map(renderHospitalSlotCard)
+                ) : (
+                  <Text style={styles.noAppointmentsText}>
+                    You have no hospital appointments.
+                  </Text>
+                )}
+
+                <Text style={styles.sectionTitle}>My General Appointments</Text>
                 {loadingAppointments ? (
                   <View style={styles.loadingContainer}>
                     <ActivityIndicator size="large" color={colors.green} />
@@ -342,7 +454,7 @@ export default function AppointmentsScreen() {
                   allAppointments.map(renderAppointmentCard)
                 ) : (
                   <Text style={styles.noAppointmentsText}>
-                    You have no appointments.
+                    You have no general appointments.
                   </Text>
                 )}
               </View>

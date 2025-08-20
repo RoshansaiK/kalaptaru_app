@@ -23,11 +23,15 @@ const colors = {
   gray: "#777777",
   lightGray: "#E5E5E5",
   darkGreen: "#155835",
+  red: "#D9534F",
 };
 
 export default function NotificationsScreen() {
   const [notifications, setNotifications] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selectedNotifications, setSelectedNotifications] = useState<string[]>(
+    []
+  );
   const navigation = useNavigation();
 
   const markNotificationsAsRead = async (userId: string) => {
@@ -83,11 +87,113 @@ export default function NotificationsScreen() {
     }
   };
 
+  const handleSelectNotification = (notificationId: string) => {
+    setSelectedNotifications((prevSelected) => {
+      if (prevSelected.includes(notificationId)) {
+        return prevSelected.filter((id) => id !== notificationId);
+      } else {
+        return [...prevSelected, notificationId];
+      }
+    });
+  };
+
+  const handleDeleteSelected = async () => {
+    if (selectedNotifications.length === 0) {
+      return;
+    }
+
+    Alert.alert(
+      "Confirm Delete",
+      `Are you sure you want to delete ${selectedNotifications.length} notification(s)?`,
+      [
+        {
+          text: "Cancel",
+          style: "cancel",
+        },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: async () => {
+            setLoading(true);
+            try {
+              const { error } = await supabase
+                .from("notifications")
+                .delete()
+                .in("id", selectedNotifications);
+
+              if (error) throw error;
+
+              setNotifications((prevNotifications) =>
+                prevNotifications.filter(
+                  (n) => !selectedNotifications.includes(n.id)
+                )
+              );
+              setSelectedNotifications([]);
+            } catch (e) {
+              console.error("Error deleting notifications:", e);
+              Alert.alert("Error", "Could not delete notifications.");
+            } finally {
+              setLoading(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleClearAll = async () => {
+    Alert.alert(
+      "Confirm Clear All",
+      "Are you sure you want to delete all notifications? This action cannot be undone.",
+      [
+        {
+          text: "Cancel",
+          style: "cancel",
+        },
+        {
+          text: "Clear All",
+          style: "destructive",
+          onPress: async () => {
+            setLoading(true);
+            try {
+              const {
+                data: { user },
+              } = await supabase.auth.getUser();
+              if (!user) {
+                Alert.alert("Error", "User not authenticated.");
+                setLoading(false);
+                return;
+              }
+
+              const { error } = await supabase
+                .from("notifications")
+                .delete()
+                .eq("user_id", user.id);
+
+              if (error) throw error;
+
+              setNotifications([]);
+              setSelectedNotifications([]);
+            } catch (e) {
+              console.error("Error clearing notifications:", e);
+              Alert.alert("Error", "Could not clear all notifications.");
+            } finally {
+              setLoading(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   useFocusEffect(
     React.useCallback(() => {
       fetchAndMarkNotifications();
     }, [])
   );
+
+  const hasSelectedNotifications = selectedNotifications.length > 0;
+  const hasNotifications = notifications.length > 0;
 
   return (
     <ImageBackground
@@ -104,7 +210,19 @@ export default function NotificationsScreen() {
             <FontAwesome name="arrow-left" size={24} color={colors.white} />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Notifications</Text>
-          <View style={{ width: 24 }} />
+          <View style={styles.headerRightContainer}>
+            {hasSelectedNotifications ? (
+              <TouchableOpacity onPress={handleDeleteSelected}>
+                <FontAwesome name="trash" size={24} color={colors.white} />
+              </TouchableOpacity>
+            ) : hasNotifications ? (
+              <TouchableOpacity onPress={handleClearAll}>
+                <FontAwesome name="trash-o" size={24} color={colors.white} />
+              </TouchableOpacity>
+            ) : (
+              <View style={{ width: 24 }} />
+            )}
+          </View>
         </View>
 
         {loading ? (
@@ -113,34 +231,50 @@ export default function NotificationsScreen() {
           </View>
         ) : (
           <ScrollView contentContainerStyle={styles.content}>
-            {notifications.length > 0 ? (
-              notifications.map((notification) => (
-                <View
-                  key={notification.id}
-                  style={[
-                    styles.notificationCard,
-                    notification.is_read === 0 && styles.unreadNotificationCard,
-                  ]}
-                >
-                  <View style={styles.cardHeader}>
-                    <FontAwesome
-                      name="bell"
-                      size={20}
-                      color={colors.green}
-                      style={{ marginRight: 10 }}
-                    />
-                    <Text style={styles.notificationTitle}>
-                      {notification.title}
+            {hasNotifications ? (
+              notifications.map((notification) => {
+                const isSelected = selectedNotifications.includes(
+                  notification.id
+                );
+                return (
+                  <TouchableOpacity
+                    key={notification.id}
+                    style={[
+                      styles.notificationCard,
+                      !notification.is_read && styles.unreadNotificationCard,
+                      isSelected && styles.selectedNotificationCard,
+                    ]}
+                    onPress={() => handleSelectNotification(notification.id)}
+                  >
+                    <View style={styles.cardHeader}>
+                      {isSelected ? (
+                        <FontAwesome
+                          name="times-circle"
+                          size={20}
+                          color={colors.red}
+                          style={{ marginRight: 10 }}
+                        />
+                      ) : (
+                        <FontAwesome
+                          name="bell"
+                          size={20}
+                          color={colors.green}
+                          style={{ marginRight: 10 }}
+                        />
+                      )}
+                      <Text style={styles.notificationTitle}>
+                        {notification.title}
+                      </Text>
+                    </View>
+                    <Text style={styles.notificationText}>
+                      {notification.body}
                     </Text>
-                  </View>
-                  <Text style={styles.notificationText}>
-                    {notification.body}
-                  </Text>
-                  <Text style={styles.notificationTimestamp}>
-                    {new Date(notification.created_at).toLocaleString()}
-                  </Text>
-                </View>
-              ))
+                    <Text style={styles.notificationTimestamp}>
+                      {new Date(notification.created_at).toLocaleString()}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })
             ) : (
               <Text style={styles.noNotificationsText}>
                 You have no new notifications.
@@ -184,6 +318,9 @@ const styles = StyleSheet.create({
     flex: 1,
     textAlign: "center",
   },
+  headerRightContainer: {
+    width: 24,
+  },
   loaderContainer: {
     flex: 1,
     justifyContent: "center",
@@ -202,10 +339,14 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 4,
     elevation: 3,
+    borderLeftWidth: 5,
+    borderLeftColor: "transparent",
   },
   unreadNotificationCard: {
-    borderLeftWidth: 5,
     borderLeftColor: colors.green,
+  },
+  selectedNotificationCard: {
+    borderLeftColor: colors.red,
   },
   cardHeader: {
     flexDirection: "row",

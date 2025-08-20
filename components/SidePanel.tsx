@@ -18,8 +18,10 @@ import { useAuth } from "../context/AuthContext";
 import { supabase } from "../utils/supabase";
 
 import { Link, useRouter } from "expo-router";
+
+// Increased panel height to 50% of the screen height
 const { height } = Dimensions.get("window");
-const PANEL_HEIGHT = height * 0.4; // Adjust panel height as needed
+const PANEL_HEIGHT = height * 0.5;
 
 const colors = {
   black: "#000000",
@@ -38,7 +40,7 @@ type SidePanelProps = {
 const SidePanel = ({ mobileNumber, isOpen, onClose }: SidePanelProps) => {
   const translateY = useSharedValue(-PANEL_HEIGHT);
   const router = useRouter();
-  const { signOut } = useAuth(); // Assuming your AuthContext has a signOut function
+  const { signOut } = useAuth();
 
   const animatedStyle = useAnimatedStyle(() => {
     return {
@@ -56,9 +58,9 @@ const SidePanel = ({ mobileNumber, isOpen, onClose }: SidePanelProps) => {
   const handleLogout = async () => {
     try {
       await supabase.auth.signOut();
-      await signOut(); // Clear AuthContext state
-      onClose(); // Close the panel
-      router.replace("/(auth)/login"); // Redirect to login page
+      await signOut();
+      onClose();
+      router.replace("/(auth)/login");
     } catch (error) {
       console.error("Logout failed:", error);
     }
@@ -84,6 +86,22 @@ const SidePanel = ({ mobileNumber, isOpen, onClose }: SidePanelProps) => {
                 color={colors.green}
               />
               <Text style={styles.menuItemText}>Update Profile</Text>
+            </TouchableOpacity>
+          </Link>
+          <Link href="/fav" asChild>
+            <TouchableOpacity style={styles.menuItem}>
+              <FontAwesome name="heart-o" size={20} color={colors.green} />
+              <Text style={styles.menuItemText}>Wishlist</Text>
+            </TouchableOpacity>
+          </Link>
+          <Link href="/cart" asChild>
+            <TouchableOpacity style={styles.menuItem}>
+              <FontAwesome
+                name="shopping-cart"
+                size={20}
+                color={colors.green}
+              />
+              <Text style={styles.menuItemText}>Cart</Text>
             </TouchableOpacity>
           </Link>
           <TouchableOpacity style={styles.menuItem} onPress={handleLogout}>
@@ -140,6 +158,9 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingTop: 40,
     paddingHorizontal: 20,
+    borderBottomLeftRadius: 30,
+    borderBottomRightRadius: 30,
+    overflow: "hidden",
   },
   mobileNumberText: {
     fontSize: 18,

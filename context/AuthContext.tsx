@@ -1,10 +1,19 @@
+// AuthContext.tsx
 import React, { createContext, useContext, useState, useEffect } from "react";
 import { supabase } from "../utils/supabase";
 import { Session } from "@supabase/supabase-js";
 import { View, ActivityIndicator, StyleSheet, Alert } from "react-native";
 import * as Location from "expo-location";
 
-// Define the shape of our context value with user and location data
+interface Event {
+  event_id: string;
+  event_name: string;
+  event_description: string;
+  event_date: string;
+  event_location: string;
+  event_image_url: string;
+}
+
 interface AuthContextType {
   session: Session | null;
   loading: boolean;
@@ -12,9 +21,9 @@ interface AuthContextType {
   mobileNumber: string | null;
   currentAddress: string | null;
   userLocation: { latitude: number; longitude: number } | null;
+  events: Event[];
 }
 
-// Create the context with a default value
 const AuthContext = createContext<AuthContextType>({
   session: null,
   loading: true,
@@ -22,6 +31,7 @@ const AuthContext = createContext<AuthContextType>({
   mobileNumber: null,
   currentAddress: null,
   userLocation: null,
+  events: [],
 });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -33,47 +43,72 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     latitude: number;
     longitude: number;
   } | null>(null);
+  const [events, setEvents] = useState<Event[]>([]);
 
   useEffect(() => {
     const fetchInitialData = async () => {
-      setLoading(true);
       try {
-        // Fetch Supabase session and user details
-        const {
-          data: { session: initialSession },
-          error: sessionError,
-        } = await supabase.auth.getSession();
-        if (sessionError) throw sessionError;
-        setSession(initialSession);
-        setMobileNumber("+" + initialSession?.user?.phone || "Not found");
+        setLoading(true);
 
-        // Request and fetch user location
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== "granted") {
-          setCurrentAddress("Permission to access location was denied.");
-          setLoading(false);
-          return;
+        // Fetch initial session, location permission, and events concurrently
+        const [
+          {
+            data: { session: initialSession },
+            error: sessionError,
+          },
+          locationPermission,
+          { data: eventsData, error: eventsError },
+        ] = await Promise.all([
+          supabase.auth.getSession(),
+          Location.requestForegroundPermissionsAsync(),
+          supabase
+            .from("events")
+            .select("*")
+            .order("event_date", { ascending: true }),
+        ]);
+
+        if (sessionError) {
+          console.error("Error fetching session:", sessionError);
+        } else {
+          setSession(initialSession);
+          setMobileNumber(
+            initialSession?.user?.phone ? `+${initialSession.user.phone}` : null
+          );
         }
 
-        const location = await Location.getCurrentPositionAsync({});
-        if (location) {
-          const newLocation = {
-            latitude: location.coords.latitude,
-            longitude: location.coords.longitude,
-          };
-          setUserLocation(newLocation);
+        if (eventsError) {
+          console.error("Error fetching events:", eventsError);
+        } else {
+          setEvents(eventsData || []);
+        }
 
-          const address = await Location.reverseGeocodeAsync(newLocation);
-          if (address && address.length > 0) {
-            const { street, city } = address[0];
-            setCurrentAddress(`${street || ""} ${city || ""}`);
-          } else {
-            setCurrentAddress("Address not found.");
+        // Process location data
+        if (locationPermission.status === "granted") {
+          const location = await Location.getCurrentPositionAsync({});
+          if (location) {
+            const newLocation = {
+              latitude: location.coords.latitude,
+              longitude: location.coords.longitude,
+            };
+            setUserLocation(newLocation);
+            const address = await Location.reverseGeocodeAsync(newLocation);
+            if (address && address.length > 0) {
+              const { street, city } = address[0];
+              setCurrentAddress(`${street || ""}, ${city || ""}`);
+            } else {
+              setCurrentAddress("Address not found.");
+            }
           }
+        } else {
+          setCurrentAddress("Location permission was denied.");
+          console.warn("Location permission denied.");
         }
-      } catch (e) {
-        console.error("Failed to fetch initial data:", e);
-        Alert.alert("Error", "Could not load user data or location.");
+      } catch (error: any) {
+        console.error("Failed to fetch initial data:", error.message);
+        Alert.alert(
+          "Error",
+          "Could not load data. Please check your connection."
+        );
       } finally {
         setLoading(false);
       }
@@ -81,26 +116,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     fetchInitialData();
 
-    // Set up a listener for auth state changes
+    // Set up auth state change listener
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, newSession) => {
       setSession(newSession);
-      setMobileNumber("+" + newSession?.user?.phone || "Not found");
+      setMobileNumber(
+        newSession?.user?.phone ? `+${newSession.user.phone}` : null
+      );
     });
 
-    // Cleanup the subscription on unmount
-    return () => subscription.unsubscribe();
+    // Cleanup function for the subscription
+    return () => {
+      subscription.unsubscribe();
+    };
   }, []);
 
   const signOut = async () => {
-    setLoading(true);
-    await supabase.auth.signOut();
-    setSession(null);
-    setMobileNumber(null);
-    setCurrentAddress(null);
-    setUserLocation(null);
-    setLoading(false);
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        console.error("Error signing out:", error.message);
+        Alert.alert("Error", `Failed to sign out: ${error.message}`);
+        return;
+      }
+      // Clear all state on successful sign out
+      setSession(null);
+      setMobileNumber(null);
+      setCurrentAddress(null);
+      setUserLocation(null);
+      setEvents([]);
+    } catch (error: any) {
+      console.error(
+        "An unexpected error occurred during sign out:",
+        error.message
+      );
+      Alert.alert("Error", "An unexpected error occurred. Please try again.");
+    }
   };
 
   if (loading) {
@@ -120,6 +172,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         mobileNumber,
         currentAddress,
         userLocation,
+        events,
       }}
     >
       {children}

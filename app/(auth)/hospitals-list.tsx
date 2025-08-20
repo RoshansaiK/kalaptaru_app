@@ -11,6 +11,9 @@ import {
   ImageBackground,
   ActivityIndicator,
   Modal,
+  Alert,
+  TextInput,
+  TouchableWithoutFeedback,
 } from "react-native";
 import { FontAwesome } from "@expo/vector-icons";
 import { Link, useRouter } from "expo-router";
@@ -39,24 +42,61 @@ interface Hospital {
   location: any;
   availability: string | null;
   cancellation_policy: string | null;
+  state: string | null;
 }
 
-const daysOfWeek = [
-  { short: "S", full: "Sunday" },
-  { short: "M", full: "Monday" },
-  { short: "T", full: "Tuesday" },
-  { short: "W", full: "Wednesday" },
-  { short: "T", full: "Thursday" },
-  { short: "F", full: "Friday" },
-  { short: "S", full: "Saturday" },
-];
+interface BookedSlot {
+  id: string;
+  hospital_id: string;
+  booking_date: string;
+  start_time: string;
+  end_time: string;
+}
 
-const timeSlots = [
-  "9:00 AM - 12:00 PM",
-  "12:00 PM - 3:00 PM",
-  "3:00 PM - 6:00 PM",
-  "6:00 PM - 9:00 PM",
-];
+const daysOfWeek = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+const generateAllHourlySlots = () => {
+  const slots: string[] = [];
+  const startHour = 9; // 9 AM
+  const endHour = 21; // 9 PM
+  for (let i = startHour; i < endHour; i++) {
+    const start = new Date(1970, 0, 1, i, 0);
+    const end = new Date(1970, 0, 1, i + 1, 0);
+
+    const formatTime = (date: Date): string => {
+      const hours = date.getHours();
+      const h = hours % 12 || 12;
+      const period = hours >= 12 ? "PM" : "AM";
+      const minutes = String(date.getMinutes()).padStart(2, "0");
+      return `${h}:${minutes} ${period}`;
+    };
+    slots.push(`${formatTime(start)} - ${formatTime(end)}`);
+  }
+  return slots;
+};
+
+const allHourlySlots = generateAllHourlySlots();
+
+const generateCalendarDates = (month: number, year: number) => {
+  const dates = [];
+  const firstDay = new Date(year, month, 1);
+  const lastDay = new Date(year, month + 1, 0);
+  const startingDay = firstDay.getDay();
+
+  // Add placeholders for the days of the previous month
+  for (let i = 0; i < startingDay; i++) {
+    dates.push(null);
+  }
+
+  // Add all days of the current month
+  let datePointer = new Date(firstDay);
+  while (datePointer <= lastDay) {
+    dates.push(new Date(datePointer));
+    datePointer.setDate(datePointer.getDate() + 1);
+  }
+
+  return dates;
+};
 
 const sortOptions = [
   { label: "Rating (High to Low)", value: "rating_desc" },
@@ -64,8 +104,49 @@ const sortOptions = [
   { label: "Name (Z-A)", value: "name_desc" },
 ];
 
+const allStates = [
+  "All",
+  "Andhra Pradesh",
+  "Arunachal Pradesh",
+  "Assam",
+  "Bihar",
+  "Chhattisgarh",
+  "Goa",
+  "Gujarat",
+  "Haryana",
+  "Himachal Pradesh",
+  "Jharkhand",
+  "Karnataka",
+  "Kerala",
+  "Madhya Pradesh",
+  "Maharashtra",
+  "Manipur",
+  "Meghalaya",
+  "Mizoram",
+  "Nagaland",
+  "Odisha",
+  "Punjab",
+  "Rajasthan",
+  "Sikkim",
+  "Tamil Nadu",
+  "Telangana",
+  "Tripura",
+  "Uttar Pradesh",
+  "Uttarakhand",
+  "West Bengal",
+  "Andaman and Nicobar Islands",
+  "Chandigarh",
+  "Dadra and Nagar Haveli and Daman and Diu",
+  "Delhi",
+  "Jammu and Kashmir",
+  "Ladakh",
+  "Lakshadweep",
+  "Puducherry",
+];
+
 export default function HospitalsListScreen() {
   const [hospitals, setHospitals] = useState<Hospital[]>([]);
+  const [bookedSlots, setBookedSlots] = useState<BookedSlot[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedHospital, setSelectedHospital] = useState<Hospital | null>(
@@ -73,14 +154,25 @@ export default function HospitalsListScreen() {
   );
   const [isBookingModalVisible, setIsBookingModalVisible] = useState(false);
   const [isSortModalVisible, setIsSortModalVisible] = useState(false);
-  const [selectedDay, setSelectedDay] = useState<string | null>(null);
-  const [selectedTime, setSelectedTime] = useState<string | null>(null);
+  const [isStateModalVisible, setIsStateModalVisible] = useState(false);
+  const [selectedDates, setSelectedDates] = useState<Date[]>([]);
+  const [selectedTimes, setSelectedTimes] = useState<string[]>([]);
   const [sortOption, setSortOption] = useState("rating_desc");
+  const [selectedState, setSelectedState] = useState("All");
+  const [currentMonthYear, setCurrentMonthYear] = useState(new Date());
+
   const router = useRouter();
 
   useEffect(() => {
     const fetchHospitals = async () => {
-      const { data, error } = await supabase.from("hospitals").select("*");
+      setLoading(true);
+      let query = supabase.from("hospitals").select("*");
+
+      if (selectedState !== "All") {
+        query = query.eq("state", selectedState);
+      }
+
+      const { data, error } = await query;
 
       if (error) {
         console.error("Error fetching hospitals:", error);
@@ -91,7 +183,51 @@ export default function HospitalsListScreen() {
     };
 
     fetchHospitals();
-  }, []);
+  }, [selectedState]);
+
+  useEffect(() => {
+    const fetchBookedSlots = async () => {
+      if (selectedHospital) {
+        const { data, error } = await supabase
+          .from("slot_user")
+          .select("id, hospital_id, booking_date, start_time, end_time")
+          .eq("hospital_id", selectedHospital.id);
+
+        if (error) {
+          console.error("Error fetching booked slots:", error);
+        } else {
+          setBookedSlots(data as BookedSlot[]);
+        }
+      }
+    };
+    fetchBookedSlots();
+  }, [selectedHospital]);
+
+  const isSlotBooked = (timeSlot: string, date: Date) => {
+    const [start] = timeSlot.split(" - ");
+    const [timeStr, period] = start.split(" ");
+    let [hours, minutes] = timeStr.split(":").map(Number);
+
+    if (period === "PM" && hours !== 12) {
+      hours += 12;
+    }
+    if (period === "AM" && hours === 12) {
+      hours = 0;
+    }
+    const slotHourMinute = `${String(hours).padStart(2, "0")}:${String(
+      minutes
+    ).padStart(2, "0")}`;
+
+    const bookingDateString = date.toISOString().split("T")[0];
+
+    return bookedSlots.some((slot) => {
+      const bookedSlotTime = slot.start_time.substring(0, 5);
+      return (
+        bookedSlotTime === slotHourMinute &&
+        slot.booking_date === bookingDateString
+      );
+    });
+  };
 
   const getSortedHospitals = () => {
     let sortedList = [...hospitals];
@@ -120,6 +256,8 @@ export default function HospitalsListScreen() {
 
   const handleBookNowPress = (hospital: Hospital) => {
     setSelectedHospital(hospital);
+    setSelectedDates([]);
+    setSelectedTimes([]);
     setIsBookingModalVisible(true);
   };
 
@@ -128,22 +266,120 @@ export default function HospitalsListScreen() {
     setIsSortModalVisible(false);
   };
 
-  const handleConfirmBooking = () => {
-    if (selectedHospital && selectedDay && selectedTime) {
-      setIsBookingModalVisible(false);
-      router.push({
-        pathname: "/(auth)/BookingConfirmationScreen",
-        params: {
-          hospitalName: selectedHospital.name,
-          bookingDay: selectedDay,
-          bookingTime: selectedTime,
-        },
-      });
-      setSelectedHospital(null);
-      setSelectedDay(null);
-      setSelectedTime(null);
+  const handleStateSelect = (state: string) => {
+    setSelectedState(state);
+    setIsStateModalVisible(false);
+  };
+
+  const handleDatePress = (date: Date) => {
+    setSelectedDates((prevDates) => {
+      const dateString = date.toDateString();
+      if (prevDates.some((d) => d.toDateString() === dateString)) {
+        return prevDates.filter((d) => d.toDateString() !== dateString);
+      } else {
+        return [...prevDates, date];
+      }
+    });
+  };
+
+  const handleTimeSlotPress = (time: string) => {
+    setSelectedTimes((prevTimes) => {
+      if (prevTimes.includes(time)) {
+        return prevTimes.filter((t) => t !== time);
+      } else {
+        return [...prevTimes, time];
+      }
+    });
+  };
+
+  const handleNextMonth = () => {
+    setCurrentMonthYear((prev) => {
+      const nextMonth = new Date(prev);
+      nextMonth.setMonth(prev.getMonth() + 1);
+      return nextMonth;
+    });
+  };
+
+  const handlePrevMonth = () => {
+    setCurrentMonthYear((prev) => {
+      const prevMonth = new Date(prev);
+      prevMonth.setMonth(prev.getMonth() - 1);
+      return prevMonth;
+    });
+  };
+
+  const handleConfirmBooking = async () => {
+    if (
+      selectedHospital &&
+      selectedDates.length > 0 &&
+      selectedTimes.length > 0
+    ) {
+      const { data: userData, error: userError } =
+        await supabase.auth.getUser();
+      if (userError || !userData?.user) {
+        alert("User not logged in. Please log in to book a slot.");
+        return;
+      }
+      const userId = userData.user.id;
+
+      const bookingRecords = [];
+      const parseTime = (timeStr: string): string => {
+        const [time, period] = timeStr.split(" ");
+        let [hours, minutes] = time.split(":").map(Number);
+        if (period === "PM" && hours !== 12) hours += 12;
+        if (period === "AM" && hours === 12) hours = 0;
+        return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(
+          2,
+          "0"
+        )}:00`;
+      };
+
+      for (const date of selectedDates) {
+        for (const time of selectedTimes) {
+          if (isSlotBooked(time, date)) {
+            Alert.alert(
+              "Slot Booked",
+              `The slot on ${date.toDateString()} at ${time} is already booked. Please choose another slot.`
+            );
+            return;
+          }
+          const [startStr, endStr] = time.split(" - ");
+          bookingRecords.push({
+            user_id: userId,
+            hospital_id: selectedHospital.id,
+            booking_date: date.toISOString().split("T")[0],
+            start_time: parseTime(startStr),
+            end_time: parseTime(endStr),
+          });
+        }
+      }
+
+      const { data, error } = await supabase
+        .from("slot_user")
+        .insert(bookingRecords);
+
+      if (error) {
+        console.error("Error confirming booking:", error);
+        Alert.alert("Booking failed", "Please try again.");
+      } else {
+        setIsBookingModalVisible(false);
+        router.push({
+          pathname: "/(auth)/BookingConfirmationScreen",
+          params: {
+            hospitalName: selectedHospital.name,
+            bookingDay: `Multiple Dates`,
+            bookingTime: `Multiple Slots Booked`,
+          },
+        });
+        setSelectedHospital(null);
+        setSelectedDates([]);
+        setSelectedTimes([]);
+      }
     } else {
-      alert("Please select a day and a time slot.");
+      Alert.alert(
+        "No Slots Selected",
+        "Please select at least one date and one time slot."
+      );
     }
   };
 
@@ -155,14 +391,16 @@ export default function HospitalsListScreen() {
     );
   }
 
+  const today = new Date();
+
   return (
-    <>
-      <SafeAreaView style={styles.container}>
-        <ImageBackground
-          source={require("../../assets/images/wall.png")}
-          style={styles.imageBackground}
-          imageStyle={{ resizeMode: "cover" }}
-        >
+    <View style={styles.container}>
+      <ImageBackground
+        source={require("../../assets/images/wall.png")}
+        style={styles.imageBackground}
+        imageStyle={{ resizeMode: "cover" }}
+      >
+        <SafeAreaView style={styles.safeArea}>
           <View style={styles.header}>
             <Link href="/home" asChild>
               <TouchableOpacity style={styles.backButton}>
@@ -172,253 +410,405 @@ export default function HospitalsListScreen() {
             <Text style={styles.headerTitle}>Nearby Hospitals & Clinics</Text>
           </View>
 
-          <View style={styles.filterBar}>
+          <View style={styles.searchAndFilterContainer}>
+            <View style={styles.searchBar}>
+              <FontAwesome name="search" size={20} color={colors.gray} />
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Search hospitals..."
+                placeholderTextColor={colors.gray}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+              />
+            </View>
+            <TouchableOpacity
+              style={styles.stateSelectButton}
+              onPress={() => setIsStateModalVisible(true)}
+            >
+              <Text style={styles.stateSelectButtonText}>{selectedState}</Text>
+              <FontAwesome name="filter" size={16} color={colors.black} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.sortButton}
+              onPress={() => setIsSortModalVisible(true)}
+            >
+              <FontAwesome
+                name="sort-amount-desc"
+                size={20}
+                color={colors.green}
+              />
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.foundTextContainer}>
             <Text style={styles.foundText}>
               Result Found ({filteredAndSortedHospitals.length})
             </Text>
-            <View style={styles.filterButtons}>
-              <TouchableOpacity
-                style={styles.filterButton}
-                onPress={() => setIsSortModalVisible(true)}
-              >
-                <Text style={styles.filterButtonText}>Sort</Text>
-                <FontAwesome name="sort" size={16} />
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.filterButton}>
-                <FontAwesome name="filter" size={16} />
-              </TouchableOpacity>
-            </View>
           </View>
 
           <ScrollView style={styles.hospitalList}>
-            {filteredAndSortedHospitals.map((hospital) => (
-              <TouchableOpacity
-                key={hospital.id}
-                style={styles.hospitalCard}
-                onPress={() => handleBookNowPress(hospital)}
-              >
-                <View style={styles.cardHeader}>
-                  {hospital.image_url && (
-                    <Image
-                      source={{ uri: hospital.image_url }}
-                      style={styles.hospitalImage}
-                    />
-                  )}
-                  <View style={styles.hospitalDetails}>
-                    <Text style={styles.hospitalName}>{hospital.name}</Text>
-                    <Text style={styles.typeText}>{hospital.specialty}</Text>
-                    <Text style={styles.experienceText}>
-                      25-30 Years experience
-                    </Text>
-                    <View style={styles.ratingRow}>
-                      <FontAwesome
-                        name="thumbs-up"
-                        size={12}
-                        color={colors.green}
+            {filteredAndSortedHospitals.length > 0 ? (
+              filteredAndSortedHospitals.map((hospital) => (
+                <TouchableOpacity
+                  key={hospital.id}
+                  style={styles.hospitalCard}
+                  onPress={() => handleBookNowPress(hospital)}
+                >
+                  <View style={styles.cardHeader}>
+                    {hospital.image_url && (
+                      <Image
+                        source={{ uri: hospital.image_url }}
+                        style={styles.hospitalImage}
                       />
-                      {hospital.rating && (
-                        <Text style={styles.ratingPercent}>
-                          {" "}
-                          {hospital.rating}%
+                    )}
+                    <View style={styles.hospitalDetails}>
+                      <Text style={styles.hospitalName}>{hospital.name}</Text>
+                      <Text style={styles.typeText}>{hospital.specialty}</Text>
+                      <Text style={styles.experienceText}>
+                        25-30 Years experience
+                      </Text>
+                      <View style={styles.ratingRow}>
+                        <FontAwesome
+                          name="thumbs-up"
+                          size={12}
+                          color={colors.green}
+                        />
+                        {hospital.rating && (
+                          <Text style={styles.ratingPercent}>
+                            {hospital.rating}%
+                          </Text>
+                        )}
+                        <FontAwesome
+                          name="comment"
+                          size={12}
+                          color={colors.green}
+                          style={{ marginLeft: 10 }}
+                        />
+                        <Text style={styles.reviewText}>60 Patient Review</Text>
+                      </View>
+                    </View>
+                  </View>
+                  <View style={styles.cardFooter}>
+                    <View style={styles.footerLeft}>
+                      <Text style={styles.addressText}>
+                        {hospital.address}
+                        <Text style={{ color: colors.gray }}> • </Text>
+                        <Text
+                          style={true ? styles.openText : styles.closedText}
+                        >
+                          OPEN
                         </Text>
-                      )}
-                      <FontAwesome
-                        name="comment"
-                        size={12}
-                        color={colors.green}
-                        style={{ marginLeft: 10 }}
-                      />
-                      <Text style={styles.reviewText}> 60 Patient Review</Text>
+                      </Text>
+                      <Text style={styles.feeText}>
+                        ₹500
+                        <Text style={styles.feeLabel}> Consultation Fees</Text>
+                      </Text>
+                      <View style={styles.availabilityRow}>
+                        <Text style={styles.availabilityTextLabel}>
+                          Availibility
+                        </Text>
+                        <Text style={styles.availabilityDays}>
+                          {hospital.availability}
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={styles.footerRight}>
+                      <TouchableOpacity
+                        style={styles.bookNowButton}
+                        onPress={() => handleBookNowPress(hospital)}
+                      >
+                        <Text style={styles.bookNowText}>Book Now</Text>
+                      </TouchableOpacity>
                     </View>
                   </View>
-                </View>
-
-                <View style={styles.cardFooter}>
-                  <View style={styles.footerLeft}>
-                    <Text style={styles.addressText}>
-                      {hospital.address}
-                      <Text style={{ color: colors.gray }}> • </Text>
-                      <Text style={true ? styles.openText : styles.closedText}>
-                        OPEN
-                      </Text>
-                    </Text>
-                    <Text style={styles.feeText}>
-                      ₹500{" "}
-                      <Text style={styles.feeLabel}>Consultation Fees</Text>
-                    </Text>
-                    <View style={styles.availabilityRow}>
-                      <Text style={styles.availabilityTextLabel}>
-                        Availibility
-                      </Text>
-                      <Text style={styles.availabilityDays}>
-                        {hospital.availability}
-                      </Text>
-                    </View>
-                  </View>
-                  <View style={styles.footerRight}>
-                    <TouchableOpacity
-                      style={styles.bookNowButton}
-                      onPress={() => handleBookNowPress(hospital)}
-                    >
-                      <Text style={styles.bookNowText}>Book Now</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              </TouchableOpacity>
-            ))}
+                </TouchableOpacity>
+              ))
+            ) : (
+              <View style={styles.noResultsContainer}>
+                <Text style={styles.noResultsText}>No hospitals found.</Text>
+                <Text style={styles.noResultsSubText}>
+                  Try a different state or search query.
+                </Text>
+              </View>
+            )}
           </ScrollView>
-        </ImageBackground>
-      </SafeAreaView>
+        </SafeAreaView>
+      </ImageBackground>
 
-      {/* Modal for booking selection */}
+      {/* Booking Modal */}
       <Modal
         animationType="slide"
         transparent={true}
         visible={isBookingModalVisible}
         onRequestClose={() => setIsBookingModalVisible(false)}
       >
-        <View style={styles.modalOverlayAboveHeader}>
-          <View style={styles.modalContentNew}>
-            {selectedHospital && (
-              <View style={styles.modalHospitalInfo}>
-                {selectedHospital.image_url && (
-                  <Image
-                    source={{ uri: selectedHospital.image_url }}
-                    style={styles.modalHospitalImage}
-                  />
-                )}
-                <View style={styles.modalHospitalDetails}>
-                  <Text style={styles.modalHospitalName}>
-                    {selectedHospital.name}
-                  </Text>
-                  <Text style={styles.modalHospitalSpecialty}>
-                    {selectedHospital.specialty}
-                  </Text>
-                </View>
+        <TouchableWithoutFeedback
+          onPress={() => setIsBookingModalVisible(false)}
+        >
+          <View style={styles.modalOverlayAboveHeader}>
+            <TouchableWithoutFeedback>
+              <View style={styles.modalContentNew}>
+                <ScrollView
+                  style={{ flexGrow: 1 }}
+                  showsVerticalScrollIndicator={false}
+                >
+                  {/* The rest of your modal content goes here */}
+                  {selectedHospital && (
+                    <View style={styles.modalHospitalInfo}>
+                      {selectedHospital.image_url && (
+                        <Image
+                          source={{ uri: selectedHospital.image_url }}
+                          style={styles.modalHospitalImage}
+                        />
+                      )}
+                      <View style={styles.modalHospitalDetails}>
+                        <Text style={styles.modalHospitalName}>
+                          {selectedHospital.name}
+                        </Text>
+                        <Text style={styles.modalHospitalSpecialty}>
+                          {selectedHospital.specialty}
+                        </Text>
+                      </View>
+                    </View>
+                  )}
+                  <View style={styles.separator} />
+                  <Text style={styles.sectionTitle}>Select Date(s)</Text>
+                  <View style={styles.calendarContainer}>
+                    <View style={styles.monthHeader}>
+                      <TouchableOpacity onPress={handlePrevMonth}>
+                        <FontAwesome
+                          name="chevron-left"
+                          size={20}
+                          color={colors.darkGray}
+                        />
+                      </TouchableOpacity>
+                      <Text style={styles.monthHeaderText}>
+                        {currentMonthYear.toLocaleString("default", {
+                          month: "long",
+                          year: "numeric",
+                        })}
+                      </Text>
+                      <TouchableOpacity onPress={handleNextMonth}>
+                        <FontAwesome
+                          name="chevron-right"
+                          size={20}
+                          color={colors.darkGray}
+                        />
+                      </TouchableOpacity>
+                    </View>
+                    <View style={styles.calendarHeader}>
+                      {daysOfWeek.map((day, index) => (
+                        <Text key={index} style={styles.calendarHeaderDay}>
+                          {day}
+                        </Text>
+                      ))}
+                    </View>
+                    <View style={styles.calendarGrid}>
+                      {generateCalendarDates(
+                        currentMonthYear.getMonth(),
+                        currentMonthYear.getFullYear()
+                      ).map((date, index) => {
+                        if (!date) {
+                          return (
+                            <View
+                              key={index}
+                              style={styles.calendarDayPlaceholder}
+                            />
+                          );
+                        }
+                        const isSelected = selectedDates.some(
+                          (d) => d.toDateString() === date.toDateString()
+                        );
+                        const isPast =
+                          date.getTime() <
+                          today.getTime() - 24 * 60 * 60 * 1000;
+                        return (
+                          <TouchableOpacity
+                            key={index}
+                            style={[
+                              styles.calendarDayButton,
+                              isSelected && styles.dayButtonSelectedNew,
+                              isPast && styles.calendarDayPast,
+                            ]}
+                            onPress={() => handleDatePress(date)}
+                            disabled={isPast}
+                          >
+                            <Text
+                              style={[
+                                styles.calendarDayText,
+                                isSelected && styles.dayButtonTextSelected,
+                                isPast && styles.calendarDayTextPast,
+                              ]}
+                            >
+                              {date.getDate()}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </View>
+                  <Text style={styles.sectionTitle}>Select Time Slot(s)</Text>
+                  <View style={styles.timeSelectionContainerNew}>
+                    {allHourlySlots.map((time) => {
+                      const isSelected = selectedTimes.includes(time);
+                      const isBookedForAnySelectedDate = selectedDates.some(
+                        (date) => isSlotBooked(time, date)
+                      );
+                      return (
+                        <TouchableOpacity
+                          key={time}
+                          style={[
+                            styles.timeButtonNew,
+                            isSelected && styles.timeButtonSelectedNew,
+                            isBookedForAnySelectedDate &&
+                              styles.timeButtonBookedRed,
+                          ]}
+                          onPress={() => handleTimeSlotPress(time)}
+                          disabled={isBookedForAnySelectedDate}
+                        >
+                          <Text
+                            style={[
+                              styles.timeButtonTextNew,
+                              isSelected && styles.timeButtonTextSelectedNew,
+                              isBookedForAnySelectedDate &&
+                                styles.timeButtonTextBookedRed,
+                            ]}
+                          >
+                            {time}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                  <TouchableOpacity
+                    style={styles.confirmButtonNew}
+                    onPress={handleConfirmBooking}
+                  >
+                    <Text style={styles.confirmButtonText}>
+                      Confirm Booking
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.closeButton}
+                    onPress={() => setIsBookingModalVisible(false)}
+                  >
+                    <Text style={styles.closeButtonText}>Cancel</Text>
+                  </TouchableOpacity>
+                </ScrollView>
               </View>
-            )}
-
-            <View style={styles.separator} />
-
-            <Text style={styles.sectionTitle}>Select Day</Text>
-            <View style={styles.daySelectionContainerNew}>
-              {daysOfWeek.map((day) => (
-                <TouchableOpacity
-                  key={day.full}
-                  style={[
-                    styles.dayButtonNew,
-                    selectedDay === day.full && styles.dayButtonSelectedNew,
-                  ]}
-                  onPress={() => setSelectedDay(day.full)}
-                >
-                  <Text
-                    style={[
-                      styles.dayButtonTextNew,
-                      selectedDay === day.full &&
-                        styles.dayButtonTextSelectedNew,
-                    ]}
-                  >
-                    {day.short}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <Text style={styles.sectionTitle}>Select Time Slot</Text>
-            <View style={styles.timeSelectionContainerNew}>
-              {timeSlots.map((time) => (
-                <TouchableOpacity
-                  key={time}
-                  style={[
-                    styles.timeButtonNew,
-                    selectedTime === time && styles.timeButtonSelectedNew,
-                  ]}
-                  onPress={() => setSelectedTime(time)}
-                >
-                  <Text
-                    style={[
-                      styles.timeButtonTextNew,
-                      selectedTime === time && styles.timeButtonTextSelectedNew,
-                    ]}
-                  >
-                    {time}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <TouchableOpacity
-              style={styles.confirmButtonNew}
-              onPress={handleConfirmBooking}
-            >
-              <Text style={styles.confirmButtonText}>Confirm Booking</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.closeButton}
-              onPress={() => setIsBookingModalVisible(false)}
-            >
-              <Text style={styles.closeButtonText}>Cancel</Text>
-            </TouchableOpacity>
+            </TouchableWithoutFeedback>
           </View>
-        </View>
+        </TouchableWithoutFeedback>
       </Modal>
 
-      {/* New Modal for sorting options */}
+      {/* Sort Modal */}
       <Modal
         animationType="slide"
         transparent={true}
         visible={isSortModalVisible}
         onRequestClose={() => setIsSortModalVisible(false)}
       >
-        <View style={styles.modalOverlayAboveHeader}>
-          <View style={styles.modalContentNew}>
-            <Text style={styles.sectionTitle}>Sort by</Text>
-            <View style={styles.sortOptionsContainer}>
-              {sortOptions.map((option) => (
+        <TouchableWithoutFeedback onPress={() => setIsSortModalVisible(false)}>
+          <View style={styles.modalOverlayAboveHeader}>
+            <TouchableWithoutFeedback>
+              <View style={styles.modalContentNew}>
+                <Text style={styles.sectionTitle}>Sort by</Text>
+                <View style={styles.sortOptionsContainer}>
+                  {sortOptions.map((option) => (
+                    <TouchableOpacity
+                      key={option.value}
+                      style={[
+                        styles.sortOptionButton,
+                        sortOption === option.value &&
+                          styles.sortOptionButtonSelected,
+                      ]}
+                      onPress={() => handleSortSelect(option.value)}
+                    >
+                      <Text
+                        style={[
+                          styles.sortOptionText,
+                          sortOption === option.value &&
+                            styles.sortOptionTextSelected,
+                        ]}
+                      >
+                        {option.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
                 <TouchableOpacity
-                  key={option.value}
-                  style={[
-                    styles.sortOptionButton,
-                    sortOption === option.value &&
-                      styles.sortOptionButtonSelected,
-                  ]}
-                  onPress={() => handleSortSelect(option.value)}
+                  style={styles.closeButton}
+                  onPress={() => setIsSortModalVisible(false)}
                 >
-                  <Text
-                    style={[
-                      styles.sortOptionText,
-                      sortOption === option.value &&
-                        styles.sortOptionTextSelected,
-                    ]}
-                  >
-                    {option.label}
-                  </Text>
+                  <Text style={styles.closeButtonText}>Cancel</Text>
                 </TouchableOpacity>
-              ))}
-            </View>
-            <TouchableOpacity
-              style={styles.closeButton}
-              onPress={() => setIsSortModalVisible(false)}
-            >
-              <Text style={styles.closeButtonText}>Cancel</Text>
-            </TouchableOpacity>
+              </View>
+            </TouchableWithoutFeedback>
           </View>
-        </View>
+        </TouchableWithoutFeedback>
       </Modal>
-    </>
+
+      {/* State Selection Modal */}
+      <Modal
+        animationType="slide"
+        transparent={true}
+        visible={isStateModalVisible}
+        onRequestClose={() => setIsStateModalVisible(false)}
+      >
+        <TouchableWithoutFeedback onPress={() => setIsStateModalVisible(false)}>
+          <View style={styles.modalOverlayAboveHeader}>
+            <TouchableWithoutFeedback>
+              <View style={styles.modalContentNew}>
+                <Text style={styles.sectionTitle}>Select a State</Text>
+                <ScrollView style={styles.stateSelectionScrollView}>
+                  {allStates.map((state) => (
+                    <TouchableOpacity
+                      key={state}
+                      style={[
+                        styles.stateModalButton,
+                        selectedState === state &&
+                          styles.stateModalButtonSelected,
+                      ]}
+                      onPress={() => handleStateSelect(state)}
+                    >
+                      <Text
+                        style={[
+                          styles.stateModalButtonText,
+                          selectedState === state &&
+                            styles.stateModalButtonTextSelected,
+                        ]}
+                      >
+                        {state}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+                <TouchableOpacity
+                  style={styles.closeButton}
+                  onPress={() => setIsStateModalVisible(false)}
+                >
+                  <Text style={styles.closeButtonText}>Close</Text>
+                </TouchableOpacity>
+              </View>
+            </TouchableWithoutFeedback>
+          </View>
+        </TouchableWithoutFeedback>
+      </Modal>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.green,
+    backgroundColor: colors.yellow,
+  },
+  safeArea: {
+    flex: 1,
     paddingTop: Platform.OS === "android" ? StatusBar.currentHeight || 0 : 0,
   },
   imageBackground: {
     flex: 1,
-    backgroundColor: colors.yellow,
   },
   header: {
     flexDirection: "row",
@@ -437,33 +827,71 @@ const styles = StyleSheet.create({
     color: colors.white,
     flex: 1,
   },
-  filterBar: {
+  searchAndFilterContainer: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    padding: 15,
+    paddingHorizontal: 15,
     marginTop: 15,
+    gap: 10,
   },
-  foundText: {
+  searchBar: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: colors.white,
+    borderRadius: 10,
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+    shadowColor: colors.black,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 3,
+    elevation: 3,
+  },
+  searchInput: {
+    flex: 1,
+    marginLeft: 10,
     fontSize: 14,
     color: colors.black,
   },
-  filterButtons: {
-    flexDirection: "row",
-    gap: 10,
+  dayButtonTextSelected: {
+    color: colors.white,
+    fontWeight: "bold",
   },
-  filterButton: {
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.gray,
+  stateSelectButton: {
     flexDirection: "row",
     alignItems: "center",
+    backgroundColor: colors.white,
+    padding: 12,
+    borderRadius: 10,
+    shadowColor: colors.black,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 3,
+    elevation: 3,
     gap: 5,
   },
-  filterButtonText: {
+  stateSelectButtonText: {
+    fontSize: 14,
+    color: colors.black,
+  },
+  sortButton: {
+    backgroundColor: colors.white,
+    padding: 12,
+    borderRadius: 10,
+    shadowColor: colors.black,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 3,
+    elevation: 3,
+  },
+  foundTextContainer: {
+    paddingHorizontal: 15,
+    marginTop: 15,
+    marginBottom: 5,
+  },
+  foundText: {
+    fontSize: 14,
     color: colors.black,
   },
   hospitalList: {
@@ -475,6 +903,11 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     padding: 15,
     marginBottom: 15,
+    shadowColor: colors.black,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 3,
+    elevation: 3,
   },
   cardHeader: {
     flexDirection: "row",
@@ -516,10 +949,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.green,
     fontWeight: "bold",
+    marginLeft: 5,
   },
   reviewText: {
     fontSize: 12,
     color: colors.gray,
+    marginLeft: 5,
   },
   cardFooter: {
     flexDirection: "row",
@@ -584,22 +1019,22 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
+    backgroundColor: colors.yellow,
   },
   modalOverlayAboveHeader: {
     flex: 1,
     backgroundColor: "rgba(0, 0, 0, 0.5)",
     justifyContent: "flex-end",
-    marginTop:
-      Platform.OS === "android" ? (StatusBar.currentHeight || 50) + 10 : 80,
+    paddingTop: Platform.OS === "android" ? StatusBar.currentHeight || 50 : 0,
   },
   modalContentNew: {
     width: "100%",
+    maxHeight: "80%",
     backgroundColor: colors.white,
     borderTopLeftRadius: 30,
     borderTopRightRadius: 30,
     padding: 25,
     paddingTop: 30,
-    alignItems: "center",
   },
   modalHospitalInfo: {
     flexDirection: "row",
@@ -619,124 +1054,195 @@ const styles = StyleSheet.create({
   modalHospitalName: {
     fontSize: 18,
     fontWeight: "bold",
-    color: colors.black,
   },
   modalHospitalSpecialty: {
     fontSize: 14,
     color: colors.gray,
+    marginTop: 2,
   },
   separator: {
-    width: "100%",
     height: 1,
+    width: "100%",
     backgroundColor: colors.lightGray,
     marginBottom: 20,
   },
   sectionTitle: {
     fontSize: 16,
     fontWeight: "bold",
-    color: colors.darkGray,
-    alignSelf: "flex-start",
+    color: colors.black,
     marginBottom: 10,
-    marginTop: 10,
+    alignSelf: "flex-start",
   },
-  daySelectionContainerNew: {
-    flexDirection: "row",
-    justifyContent: "space-between",
+  calendarContainer: {
     width: "100%",
     marginBottom: 20,
   },
-  dayButtonNew: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    justifyContent: "center",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: colors.lightGray,
+  calendarHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 10,
   },
-  dayButtonSelectedNew: {
-    backgroundColor: colors.green,
-    borderColor: colors.green,
-  },
-  dayButtonTextNew: {
+  calendarHeaderDay: {
+    flex: 1,
+    textAlign: "center",
     fontSize: 14,
     fontWeight: "bold",
     color: colors.darkGray,
   },
-  dayButtonTextSelectedNew: {
-    color: colors.white,
-  },
-  timeSelectionContainerNew: {
-    width: "100%",
+  calendarGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    justifyContent: "space-between",
+    justifyContent: "flex-start",
   },
+  calendarDayPlaceholder: {
+    width: "14.28%",
+    aspectRatio: 1,
+  },
+  calendarDayButton: {
+    width: "14.28%",
+    aspectRatio: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    borderRadius: 8,
+    marginVertical: 4,
+  },
+  calendarDayPast: {
+    backgroundColor: colors.lightGray,
+  },
+  dayButtonSelectedNew: {
+    backgroundColor: colors.green,
+  },
+  calendarDayText: {
+    fontSize: 14,
+    color: colors.black,
+  },
+  calendarDayTextPast: {
+    color: colors.gray,
+  },
+  timeSelectionContainerNew: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between", // Distributes items evenly with space between them
+    gap: 10,
+    alignItems: "center", // Aligns items vertically in the center
+  },
+
   timeButtonNew: {
-    paddingVertical: 12,
+    backgroundColor: colors.lightGray,
+    flex: 1,
+    minWidth: "45%", // Ensures buttons don't get too small on wider screens
+    maxWidth: "48%", // Ensures buttons wrap correctly to the next line
+    paddingVertical: 10,
     paddingHorizontal: 15,
     borderRadius: 8,
-    borderWidth: 1,
-    borderColor: colors.lightGray,
-    marginBottom: 10,
-    width: "48%",
-    alignItems: "center",
+    marginVertical: 5,
+    alignItems: "center", // Centers text horizontally inside the button
+    justifyContent: "center", // Centers text vertically inside the button
   },
   timeButtonSelectedNew: {
     backgroundColor: colors.green,
-    borderColor: colors.green,
   },
   timeButtonTextNew: {
     color: colors.black,
-    fontSize: 12,
-    fontWeight: "600",
+    fontSize: 14,
   },
   timeButtonTextSelectedNew: {
+    color: colors.white,
+    fontWeight: "bold",
+  },
+  timeButtonBookedRed: {
+    backgroundColor: colors.red,
+  },
+  timeButtonTextBookedRed: {
     color: colors.white,
   },
   confirmButtonNew: {
     backgroundColor: colors.green,
-    paddingVertical: 15,
-    borderRadius: 10,
-    marginTop: 20,
-    width: "100%",
+    padding: 15,
+    borderRadius: 15,
     alignItems: "center",
+    marginTop: 20,
   },
   confirmButtonText: {
     color: colors.white,
-    fontWeight: "bold",
     fontSize: 16,
+    fontWeight: "bold",
   },
   closeButton: {
     marginTop: 15,
+    alignItems: "center",
   },
   closeButtonText: {
-    color: colors.red,
+    color: colors.gray,
     fontSize: 14,
-    fontWeight: "bold",
+    textDecorationLine: "underline",
   },
-  // New styles for the sort modal
   sortOptionsContainer: {
     width: "100%",
-    marginBottom: 20,
+    gap: 10,
   },
   sortOptionButton: {
-    paddingVertical: 15,
-    paddingHorizontal: 20,
-    borderRadius: 10,
-    marginBottom: 10,
     backgroundColor: colors.lightGray,
-    width: "100%",
+    padding: 15,
+    borderRadius: 10,
+    alignItems: "center",
   },
   sortOptionButtonSelected: {
     backgroundColor: colors.green,
   },
   sortOptionText: {
-    color: colors.darkGray,
     fontSize: 16,
-    fontWeight: "bold",
+    color: colors.black,
   },
   sortOptionTextSelected: {
     color: colors.white,
+    fontWeight: "bold",
+  },
+  stateSelectionScrollView: {
+    maxHeight: 300,
+    width: "100%",
+  },
+  stateModalButton: {
+    padding: 15,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.lightGray,
+  },
+  stateModalButtonSelected: {
+    backgroundColor: colors.green,
+  },
+  stateModalButtonText: {
+    fontSize: 16,
+    color: colors.black,
+  },
+  stateModalButtonTextSelected: {
+    color: colors.white,
+    fontWeight: "bold",
+  },
+  noResultsContainer: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingVertical: 50,
+  },
+  noResultsText: {
+    fontSize: 18,
+    fontWeight: "bold",
+    color: colors.darkGray,
+  },
+  noResultsSubText: {
+    fontSize: 14,
+    color: colors.gray,
+    marginTop: 5,
+  },
+  monthHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 10,
+  },
+  monthHeaderText: {
+    fontSize: 18,
+    fontWeight: "bold",
+    color: colors.black,
   },
 });
