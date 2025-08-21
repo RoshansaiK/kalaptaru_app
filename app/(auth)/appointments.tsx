@@ -12,6 +12,8 @@ import {
   StatusBar,
   ActivityIndicator,
   ImageBackground,
+  Modal,
+  TouchableWithoutFeedback,
 } from "react-native";
 import { Link, useRouter } from "expo-router";
 import { supabase } from "../../utils/supabase";
@@ -50,6 +52,9 @@ interface HospitalSlot {
   created_at: string;
 }
 
+// Define filter types
+type AppointmentType = "general" | "hospital" | "all";
+
 export default function AppointmentsScreen() {
   const router = useRouter();
   const [name, setName] = useState("");
@@ -63,10 +68,10 @@ export default function AppointmentsScreen() {
   const [isBooking, setIsBooking] = useState(false);
   const [allAppointments, setAllAppointments] = useState<Appointment[]>([]);
   const [loadingAppointments, setLoadingAppointments] = useState(true);
-
-  // New state for hospital slots and loading
   const [hospitalSlots, setHospitalSlots] = useState<HospitalSlot[]>([]);
   const [loadingHospitalSlots, setLoadingHospitalSlots] = useState(true);
+  const [isFilterModalVisible, setIsFilterModalVisible] = useState(false);
+  const [selectedFilter, setSelectedFilter] = useState<AppointmentType>("all");
 
   useEffect(() => {
     fetchAllAppointments();
@@ -163,8 +168,7 @@ export default function AppointmentsScreen() {
 
   const uploadDocument = async (uri: string) => {
     console.log("Uploading document with URI:", uri);
-    // You should implement actual document upload to Supabase storage here.
-    // The following is a placeholder URL.
+    // Placeholder logic for document upload
     return `https://your-supabase-url.supabase.co/storage/v1/object/public/documents/${new Date().getTime()}`;
   };
 
@@ -182,7 +186,6 @@ export default function AppointmentsScreen() {
         return;
       }
 
-      // Add validation for required fields
       if (
         !name ||
         !age ||
@@ -345,140 +348,255 @@ export default function AppointmentsScreen() {
   );
 
   return (
-    <SafeAreaView style={styles.container}>
-      <ImageBackground
-        source={require("../../assets/images/wall.png")}
-        style={styles.imageBackground}
-        imageStyle={{ resizeMode: "cover" }}
-      >
-        <View style={styles.header}>
-          <Link href="/home" asChild>
-            <TouchableOpacity style={styles.backButton}>
-              <FontAwesome name="arrow-left" size={24} color={colors.white} />
+    <>
+      <SafeAreaView style={styles.container}>
+        <ImageBackground
+          source={require("../../assets/images/wall.png")}
+          style={styles.imageBackground}
+          imageStyle={{ resizeMode: "cover" }}
+        >
+          <View style={styles.header}>
+            <Link href="/home" asChild>
+              <TouchableOpacity style={styles.backButton}>
+                <FontAwesome name="arrow-left" size={24} color={colors.white} />
+              </TouchableOpacity>
+            </Link>
+            <Text style={styles.headerTitle}>My Appointments</Text>
+            <TouchableOpacity
+              style={styles.filterButton}
+              onPress={() => setIsFilterModalVisible(true)}
+            >
+              <FontAwesome name="filter" size={20} color={colors.white} />
             </TouchableOpacity>
-          </Link>
-          <Text style={styles.headerTitle}>My Appointments</Text>
-        </View>
+          </View>
 
-        <ScrollView style={styles.scrollView}>
-          <View style={styles.content}>
-            {isBooking ? (
-              <View>
-                <Text style={styles.formTitle}>Book New Appointment</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="Full Name"
-                  value={name}
-                  onChangeText={setName}
-                  placeholderTextColor={colors.gray}
-                />
-                <TextInput
-                  style={styles.input}
-                  placeholder="Age"
-                  keyboardType="numeric"
-                  value={age}
-                  onChangeText={setAge}
-                  placeholderTextColor={colors.gray}
-                />
-                <TextInput
-                  style={styles.input}
-                  placeholder="Mobile Number"
-                  keyboardType="phone-pad"
-                  value={mobileNumber}
-                  onChangeText={setMobileNumber}
-                  placeholderTextColor={colors.gray}
-                />
-                <TextInput
-                  style={styles.input}
-                  placeholder="Email"
-                  keyboardType="email-address"
-                  value={email}
-                  onChangeText={setEmail}
-                  placeholderTextColor={colors.gray}
-                />
-                <TextInput
-                  style={styles.input}
-                  placeholder="Location"
-                  value={location}
-                  onChangeText={setLocation}
-                  placeholderTextColor={colors.gray}
-                />
-                <TextInput
-                  style={[styles.input, styles.textArea]}
-                  placeholder="Problem Description"
-                  multiline
-                  value={problemDescription}
-                  onChangeText={setProblemDescription}
-                  placeholderTextColor={colors.gray}
-                />
-                <TouchableOpacity
-                  style={styles.documentButton}
-                  onPress={handleDocumentPick}
-                >
-                  <FontAwesome
-                    name="file-text-o"
-                    size={18}
-                    color={colors.green}
-                    style={{ marginRight: 10 }}
+          <ScrollView style={styles.scrollView}>
+            <View style={styles.content}>
+              {isBooking ? (
+                <View>
+                  <Text style={styles.formTitle}>Book New Appointment</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Full Name"
+                    value={name}
+                    onChangeText={setName}
+                    placeholderTextColor={colors.gray}
                   />
-                  <Text style={styles.documentButtonText}>
-                    {documentUri
-                      ? "Document Selected"
-                      : "Upload Document (Optional)"}
-                  </Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Age"
+                    keyboardType="numeric"
+                    value={age}
+                    onChangeText={setAge}
+                    placeholderTextColor={colors.gray}
+                  />
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Mobile Number"
+                    keyboardType="phone-pad"
+                    value={mobileNumber}
+                    onChangeText={setMobileNumber}
+                    placeholderTextColor={colors.gray}
+                  />
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Email"
+                    keyboardType="email-address"
+                    value={email}
+                    onChangeText={setEmail}
+                    placeholderTextColor={colors.gray}
+                  />
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Location"
+                    value={location}
+                    onChangeText={setLocation}
+                    placeholderTextColor={colors.gray}
+                  />
+                  <TextInput
+                    style={[styles.input, styles.textArea]}
+                    placeholder="Problem Description"
+                    multiline
+                    value={problemDescription}
+                    onChangeText={setProblemDescription}
+                    placeholderTextColor={colors.gray}
+                  />
+                  <TouchableOpacity
+                    style={styles.documentButton}
+                    onPress={handleDocumentPick}
+                  >
+                    <FontAwesome
+                      name="file-text-o"
+                      size={18}
+                      color={colors.green}
+                      style={{ marginRight: 10 }}
+                    />
+                    <Text style={styles.documentButtonText}>
+                      {documentUri
+                        ? "Document Selected"
+                        : "Upload Document (Optional)"}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <View>
+                  {selectedFilter === "all" || selectedFilter === "hospital" ? (
+                    <>
+                      <Text style={styles.sectionTitle}>
+                        My Hospital Appointments
+                      </Text>
+                      {loadingHospitalSlots ? (
+                        <View style={styles.loadingContainer}>
+                          <ActivityIndicator
+                            size="large"
+                            color={colors.green}
+                          />
+                        </View>
+                      ) : hospitalSlots.length > 0 ? (
+                        hospitalSlots.map(renderHospitalSlotCard)
+                      ) : (
+                        <Text style={styles.noAppointmentsText}>
+                          You have no hospital appointments.
+                        </Text>
+                      )}
+                    </>
+                  ) : null}
+
+                  {selectedFilter === "all" || selectedFilter === "general" ? (
+                    <>
+                      <Text style={styles.sectionTitle}>
+                        My General Appointments
+                      </Text>
+                      {loadingAppointments ? (
+                        <View style={styles.loadingContainer}>
+                          <ActivityIndicator
+                            size="large"
+                            color={colors.green}
+                          />
+                        </View>
+                      ) : allAppointments.length > 0 ? (
+                        allAppointments.map(renderAppointmentCard)
+                      ) : (
+                        <Text style={styles.noAppointmentsText}>
+                          You have no general appointments.
+                        </Text>
+                      )}
+                    </>
+                  ) : null}
+                </View>
+              )}
+            </View>
+          </ScrollView>
+        </ImageBackground>
+
+        <View style={styles.bottomBar}>
+          <TouchableOpacity
+            style={styles.bookButton}
+            onPress={() => (isBooking ? handleSubmit() : setIsBooking(true))}
+            disabled={loading}
+          >
+            {loading ? (
+              <ActivityIndicator color={colors.white} />
+            ) : (
+              <Text style={styles.bookButtonText}>
+                {isBooking ? "SUBMIT APPOINTMENT" : "BOOK NEW APPOINTMENT"}
+              </Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+
+      {/* Filter Modal */}
+      <Modal
+        animationType="slide"
+        transparent={true}
+        visible={isFilterModalVisible}
+        onRequestClose={() => setIsFilterModalVisible(false)}
+      >
+        <TouchableWithoutFeedback
+          onPress={() => setIsFilterModalVisible(false)}
+        >
+          <View style={styles.filterModalOverlay}>
+            <TouchableWithoutFeedback>
+              <View style={styles.filterModalContent}>
+                <Text style={styles.filterModalTitle}>Filter Appointments</Text>
+                <View style={styles.filterOptionsContainer}>
+                  <TouchableOpacity
+                    style={[
+                      styles.filterOptionButton,
+                      selectedFilter === "all" &&
+                        styles.filterOptionButtonSelected,
+                    ]}
+                    onPress={() => {
+                      setSelectedFilter("all");
+                      setIsFilterModalVisible(false);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.filterOptionText,
+                        selectedFilter === "all" &&
+                          styles.filterOptionTextSelected,
+                      ]}
+                    >
+                      All Appointments
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.filterOptionButton,
+                      selectedFilter === "hospital" &&
+                        styles.filterOptionButtonSelected,
+                    ]}
+                    onPress={() => {
+                      setSelectedFilter("hospital");
+                      setIsFilterModalVisible(false);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.filterOptionText,
+                        selectedFilter === "hospital" &&
+                          styles.filterOptionTextSelected,
+                      ]}
+                    >
+                      Hospital Appointments
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.filterOptionButton,
+                      selectedFilter === "general" &&
+                        styles.filterOptionButtonSelected,
+                    ]}
+                    onPress={() => {
+                      setSelectedFilter("general");
+                      setIsFilterModalVisible(false);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.filterOptionText,
+                        selectedFilter === "general" &&
+                          styles.filterOptionTextSelected,
+                      ]}
+                    >
+                      General Appointments
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+                <TouchableOpacity
+                  style={styles.closeModalButton}
+                  onPress={() => setIsFilterModalVisible(false)}
+                >
+                  <Text style={styles.closeModalButtonText}>Cancel</Text>
                 </TouchableOpacity>
               </View>
-            ) : (
-              <View>
-                <Text style={styles.sectionTitle}>
-                  My Hospital Appointments
-                </Text>
-                {loadingHospitalSlots ? (
-                  <View style={styles.loadingContainer}>
-                    <ActivityIndicator size="large" color={colors.green} />
-                  </View>
-                ) : hospitalSlots.length > 0 ? (
-                  hospitalSlots.map(renderHospitalSlotCard)
-                ) : (
-                  <Text style={styles.noAppointmentsText}>
-                    You have no hospital appointments.
-                  </Text>
-                )}
-
-                <Text style={styles.sectionTitle}>My General Appointments</Text>
-                {loadingAppointments ? (
-                  <View style={styles.loadingContainer}>
-                    <ActivityIndicator size="large" color={colors.green} />
-                  </View>
-                ) : allAppointments.length > 0 ? (
-                  allAppointments.map(renderAppointmentCard)
-                ) : (
-                  <Text style={styles.noAppointmentsText}>
-                    You have no general appointments.
-                  </Text>
-                )}
-              </View>
-            )}
+            </TouchableWithoutFeedback>
           </View>
-        </ScrollView>
-      </ImageBackground>
-
-      <View style={styles.bottomBar}>
-        <TouchableOpacity
-          style={styles.bookButton}
-          onPress={() => (isBooking ? handleSubmit() : setIsBooking(true))}
-          disabled={loading}
-        >
-          {loading ? (
-            <ActivityIndicator color={colors.white} />
-          ) : (
-            <Text style={styles.bookButtonText}>
-              {isBooking ? "SUBMIT APPOINTMENT" : "BOOK NEW APPOINTMENT"}
-            </Text>
-          )}
-        </TouchableOpacity>
-      </View>
-    </SafeAreaView>
+        </TouchableWithoutFeedback>
+      </Modal>
+    </>
   );
 }
 
@@ -505,6 +623,11 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: "bold",
     color: colors.white,
+    flex: 1, // This makes the title take up the available space
+  },
+  filterButton: {
+    marginLeft: 15,
+    padding: 5,
   },
   scrollView: {
     flex: 1,
@@ -649,5 +772,55 @@ const styles = StyleSheet.create({
     color: colors.white,
     fontSize: 16,
     fontWeight: "bold",
+  },
+  // Filter Modal Styles
+  filterModalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.5)",
+    justifyContent: "flex-end",
+  },
+  filterModalContent: {
+    backgroundColor: colors.white,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 20,
+    alignItems: "center",
+  },
+  filterModalTitle: {
+    fontSize: 20,
+    fontWeight: "bold",
+    marginBottom: 20,
+    color: colors.black,
+  },
+  filterOptionsContainer: {
+    width: "100%",
+    gap: 10,
+  },
+  filterOptionButton: {
+    width: "100%",
+    padding: 15,
+    borderRadius: 10,
+    backgroundColor: colors.lightGray,
+    alignItems: "center",
+  },
+  filterOptionButtonSelected: {
+    backgroundColor: colors.green,
+  },
+  filterOptionText: {
+    fontSize: 16,
+    fontWeight: "bold",
+    color: colors.black,
+  },
+  filterOptionTextSelected: {
+    color: colors.white,
+  },
+  closeModalButton: {
+    marginTop: 20,
+    padding: 10,
+  },
+  closeModalButtonText: {
+    color: colors.gray,
+    fontSize: 16,
+    textDecorationLine: "underline",
   },
 });

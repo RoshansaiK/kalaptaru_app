@@ -589,7 +589,6 @@ export default function HomeScreen() {
           style={styles.imageBackground}
           imageStyle={{ resizeMode: "cover" }}
         >
-          {/* Main ScrollView for all content */}
           <ScrollView
             style={styles.mainContent}
             showsVerticalScrollIndicator={false}
@@ -734,85 +733,82 @@ export default function HomeScreen() {
                 </Link>
               ))}
             </View>
-            <Text style={[styles.sectionTitle, styles.sectionTitleMargin]}>
-              Filter by State
-            </Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.stateScrollView}
-            >
-              <TouchableOpacity
-                style={[
-                  styles.stateButton,
-                  !selectedState && styles.selectedStateButton,
-                ]}
-                onPress={() => handleStatePress(null)}
+            {/* Filter by State Section */}
+            {/* Filter by State Section */}
+            <View style={styles.sectionContainer}>
+              <Text style={styles.sectionTitle}>Filter by State</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.stateScrollView}
               >
-                <Text
-                  style={[
-                    styles.stateButtonText,
-                    !selectedState && styles.selectedStateText,
-                  ]}
-                >
-                  All
-                </Text>
-              </TouchableOpacity>
-              {allStates.map((state: string, index: number) => (
                 <TouchableOpacity
-                  key={index}
                   style={[
                     styles.stateButton,
-                    selectedState === state && styles.selectedStateButton,
+                    !selectedState && styles.selectedStateButton,
                   ]}
-                  onPress={() => handleStatePress(state)}
+                  onPress={() => handleStatePress(null)}
                 >
                   <Text
                     style={[
                       styles.stateButtonText,
-                      selectedState === state && styles.selectedStateText,
+                      !selectedState && styles.selectedStateText,
                     ]}
                   >
-                    {state}
+                    All
                   </Text>
                 </TouchableOpacity>
-              ))}
-            </ScrollView>
-            <Text
-              style={[
-                styles.sectionTitle,
-                styles.sectionTitleMargin,
-                { marginTop: 20 },
-              ]}
-            >
-              Top Hospitals
-            </Text>
-            {renderTopHospitals()}
-
-            <View style={styles.allHospitalsHeader}>
-              <Text style={[styles.sectionTitle, { marginTop: 20 }]}>
-                All Hospitals
-              </Text>
-              {filteredAndSortedAllHospitals.length > 3 && (
-                <Link href="/(auth)/hospitals-list" asChild>
-                  <TouchableOpacity style={styles.viewMoreButton}>
-                    <Text style={styles.viewMoreText}>View More</Text>
-                    <Ionicons
-                      name="chevron-forward-outline"
-                      size={16}
-                      color={colors.green}
-                      style={styles.viewMoreIcon}
-                    />
+                {allStates.map((state: string, index: number) => (
+                  <TouchableOpacity
+                    key={index}
+                    style={[
+                      styles.stateButton,
+                      selectedState === state && styles.selectedStateButton,
+                    ]}
+                    onPress={() => handleStatePress(state)}
+                  >
+                    <Text
+                      style={[
+                        styles.stateButtonText,
+                        selectedState === state && styles.selectedStateText,
+                      ]}
+                    >
+                      {state}
+                    </Text>
                   </TouchableOpacity>
-                </Link>
-              )}
+                ))}
+              </ScrollView>
             </View>
-            {renderAllHospitals()}
-            <View style={styles.sectionHeader}>
-              <TouchableOpacity
-                style={styles.viewMoreButton}
-              ></TouchableOpacity>
+
+            {/* Top Hospitals Section */}
+            <View style={styles.sectionContainer}>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>Top Hospitals</Text>
+              </View>
+              {renderTopHospitals()}
             </View>
+
+            {/* All Hospitals Section */}
+            <View style={styles.sectionContainer}>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>All Hospitals</Text>
+                {filteredAndSortedAllHospitals.length > 3 && (
+                  <Link href="/(auth)/hospitals-list" asChild>
+                    <TouchableOpacity style={styles.viewMoreButton}>
+                      <Text style={styles.viewMoreText}>View More</Text>
+                      <Ionicons
+                        name="chevron-forward-outline"
+                        size={16}
+                        color={colors.green}
+                        style={styles.viewMoreIcon}
+                      />
+                    </TouchableOpacity>
+                  </Link>
+                )}
+              </View>
+              {renderAllHospitals()}
+            </View>
+
             <EventsScreen />
             <MedicinesHome />
             <GalleryScreen />
@@ -828,7 +824,6 @@ export default function HomeScreen() {
     </>
   );
 }
-
 const styles = StyleSheet.create({
   container: {
     flex: 1,
@@ -838,20 +833,23 @@ const styles = StyleSheet.create({
   imageBackground: {
     flex: 1,
   },
+  sectionContainer: {
+    marginBottom: 20,
+    marginHorizontal: 20, // This is the key change for consistent alignment
+  },
   sectionHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginHorizontal: 20,
-    marginTop: 20,
     marginBottom: 10,
   },
   sectionTitle: {
     fontSize: 18,
     fontWeight: "bold",
     color: colors.black,
+    marginBottom: 10, // Add bottom margin for consistent spacing
   },
-
+  // --- All other styles remain the same ---
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -928,14 +926,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     marginRight: 10,
-  },
-  viewMoreButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  viewMoreIcon: {
-    marginTop: 2,
   },
   searchInput: {
     flex: 1,
@@ -1025,22 +1015,20 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   buttonIcon: {},
-  allHospitalsHeader: {
+  viewMoreButton: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    marginHorizontal: 20,
-    marginTop: 20,
-    marginBottom: 10,
+    gap: 4,
   },
   viewMoreText: {
     color: colors.green,
     fontWeight: "bold",
     fontSize: 14,
   },
+  viewMoreIcon: {
+    marginTop: 2,
+  },
   stateScrollView: {
-    paddingHorizontal: 15,
-    marginBottom: 20,
     gap: 10,
   },
   stateButton: {
@@ -1062,14 +1050,13 @@ const styles = StyleSheet.create({
     color: colors.white,
   },
   hospitalList: {
-    paddingHorizontal: 10,
-    gap: 15,
+    gap: 15, // Keep the gap between cards
   },
   hospitalCard: {
     backgroundColor: "#FFFFFF",
     borderRadius: 10,
     overflow: "hidden",
-    width: 144,
+    width: 140,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
@@ -1118,8 +1105,5 @@ const styles = StyleSheet.create({
     flex: 1,
     marginHorizontal: 20,
     height: 100,
-  },
-  sectionTitleMargin: {
-    marginLeft: 20,
   },
 });

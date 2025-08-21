@@ -14,11 +14,13 @@ import {
   ImageBackground,
   TextInput,
   Alert,
+  Modal, // Import Modal for the pop-up
 } from "react-native";
 import { FontAwesome, Ionicons } from "@expo/vector-icons";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { supabase } from "../../utils/supabase";
 
+// Define a color palette for consistent styling
 const colors = {
   green: "#1E7145",
   darkGreen: "#155734",
@@ -43,7 +45,7 @@ interface Medicine {
   price: number;
 }
 
-// Define sort order types
+// Define sort order types for a type-safe approach
 type SortOrder =
   | "None"
   | "Price: Low to High"
@@ -60,11 +62,11 @@ export default function MedicinesScreen() {
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedProblem, setSelectedProblem] = useState("All");
-  const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [sortDropdownOpen, setSortDropdownOpen] = useState(false);
   const [selectedSort, setSelectedSort] = useState<SortOrder>("None");
   const [userFavorites, setUserFavorites] = useState<Set<number>>(new Set());
+  const [isFilterModalVisible, setFilterModalVisible] = useState(false); // State to control modal visibility
 
+  // Function to fetch all medicine data from Supabase
   const fetchMedicines = async () => {
     try {
       const { data, error } = await supabase.from("medicines").select("*");
@@ -91,6 +93,7 @@ export default function MedicinesScreen() {
     }
   };
 
+  // Function to fetch the current user's favorite medicines
   const fetchUserFavorites = async () => {
     try {
       const {
@@ -117,11 +120,13 @@ export default function MedicinesScreen() {
     }
   };
 
+  // Fetch data on initial component mount
   useEffect(() => {
     fetchMedicines();
     fetchUserFavorites();
   }, []);
 
+  // Filter and sort the medicines whenever the state changes
   useEffect(() => {
     let filtered = medicines.filter(
       (medicine) =>
@@ -148,11 +153,13 @@ export default function MedicinesScreen() {
     setFilteredMedicines(filtered);
   }, [searchQuery, medicines, selectedProblem, selectedSort, userFavorites]);
 
+  // Generate unique problem categories for the filter
   const uniqueProblems = [
     "All",
     ...new Set(medicines.map((m) => m.problems_for)),
   ];
 
+  // Define the sorting options
   const sortOptions = [
     "None",
     "Price: Low to High",
@@ -161,26 +168,7 @@ export default function MedicinesScreen() {
     "Favorites",
   ];
 
-  const handleDropdownPress = () => {
-    setDropdownOpen(!dropdownOpen);
-    setSortDropdownOpen(false);
-  };
-
-  const handleSortDropdownPress = () => {
-    setSortDropdownOpen(!sortDropdownOpen);
-    setDropdownOpen(false);
-  };
-
-  const handleProblemSelect = (problem: string) => {
-    setSelectedProblem(problem);
-    setDropdownOpen(false);
-  };
-
-  const handleSortSelect = (sortOption: SortOrder) => {
-    setSelectedSort(sortOption);
-    setSortDropdownOpen(false);
-  };
-
+  // Handle navigation to the medicine details page
   const handleCardPress = (medicine: Medicine) => {
     router.push({
       pathname: "/medicinebuy",
@@ -188,6 +176,7 @@ export default function MedicinesScreen() {
     });
   };
 
+  // Handle adding or removing a medicine from favorites
   const toggleFavorite = async (medicineId: number) => {
     const {
       data: { user },
@@ -226,6 +215,7 @@ export default function MedicinesScreen() {
     }
   };
 
+  // Memoized function to render the medicine cards
   const renderContent = useCallback(() => {
     if (loading) {
       return (
@@ -330,6 +320,8 @@ export default function MedicinesScreen() {
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Our Medicines</Text>
         </View>
+
+        {/* Search and Filter Controls */}
         <View style={styles.controlsContainer}>
           <View style={styles.searchBarContainer}>
             <Ionicons
@@ -346,69 +338,94 @@ export default function MedicinesScreen() {
               onChangeText={setSearchQuery}
             />
           </View>
-        </View>
-        <View style={styles.dropdownsWrapper}>
-          <View style={styles.dropdownContainer}>
-            <TouchableOpacity
-              style={styles.dropdownButton}
-              onPress={handleDropdownPress}
-            >
-              <Text style={styles.dropdownButtonText}>{selectedProblem}</Text>
-              <Ionicons
-                name={dropdownOpen ? "chevron-up" : "chevron-down"}
-                size={18}
-                color={colors.black}
-              />
-            </TouchableOpacity>
-            {dropdownOpen && (
-              <ScrollView style={styles.dropdownList}>
-                {uniqueProblems.map((problem) => (
-                  <TouchableOpacity
-                    key={problem}
-                    style={styles.dropdownItem}
-                    onPress={() => handleProblemSelect(problem)}
-                  >
-                    <Text style={styles.dropdownItemText}>{problem}</Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-            )}
-          </View>
-          <View style={styles.dropdownContainer}>
-            <TouchableOpacity
-              style={styles.dropdownButton}
-              onPress={handleSortDropdownPress}
-            >
-              <Text style={styles.dropdownButtonText}>{selectedSort}</Text>
-              <Ionicons
-                name={sortDropdownOpen ? "chevron-up" : "chevron-down"}
-                size={18}
-                color={colors.black}
-              />
-            </TouchableOpacity>
-            {sortDropdownOpen && (
-              <ScrollView style={styles.dropdownList}>
-                {sortOptions.map((option) => (
-                  <TouchableOpacity
-                    key={option}
-                    style={styles.dropdownItem}
-                    onPress={() => handleSortSelect(option as SortOrder)}
-                  >
-                    <Text style={styles.dropdownItemText}>{option}</Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-            )}
-          </View>
+          <TouchableOpacity
+            style={styles.filterButton}
+            onPress={() => setFilterModalVisible(true)}
+          >
+            <Ionicons name="options-outline" size={24} color={colors.green} />
+          </TouchableOpacity>
         </View>
         <ScrollView contentContainerStyle={styles.scrollViewContent}>
           {renderContent()}
         </ScrollView>
       </ImageBackground>
+
+      {/* Filter and Sort Modal */}
+      <Modal
+        animationType="slide"
+        transparent={true}
+        visible={isFilterModalVisible}
+        onRequestClose={() => setFilterModalVisible(false)}
+      >
+        <View style={styles.centeredView}>
+          <View style={styles.modalView}>
+            <Text style={styles.modalTitle}>Filter & Sort</Text>
+            <ScrollView style={styles.modalScrollView}>
+              {/* Filter Section */}
+              <Text style={styles.sectionTitle}>Filter by Problem</Text>
+              {uniqueProblems.map((problem) => (
+                <TouchableOpacity
+                  key={problem}
+                  style={[
+                    styles.modalOption,
+                    selectedProblem === problem && styles.selectedOption,
+                  ]}
+                  onPress={() => {
+                    setSelectedProblem(problem);
+                    setFilterModalVisible(false); // Close modal on selection
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.modalOptionText,
+                      selectedProblem === problem && styles.selectedOptionText,
+                    ]}
+                  >
+                    {problem}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+
+              {/* Sort Section */}
+              <Text style={styles.sectionTitle}>Sort by</Text>
+              {sortOptions.map((option) => (
+                <TouchableOpacity
+                  key={option}
+                  style={[
+                    styles.modalOption,
+                    selectedSort === option && styles.selectedOption,
+                  ]}
+                  onPress={() => {
+                    setSelectedSort(option as SortOrder);
+                    setFilterModalVisible(false); // Close modal on selection
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.modalOptionText,
+                      selectedSort === option && styles.selectedOptionText,
+                    ]}
+                  >
+                    {option}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            {/* Close Button */}
+            <TouchableOpacity
+              style={styles.closeButton}
+              onPress={() => setFilterModalVisible(false)}
+            >
+              <Text style={styles.closeButtonText}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
+// All styles for the component
 const styles = StyleSheet.create({
   container: {
     flex: 1,
@@ -442,10 +459,10 @@ const styles = StyleSheet.create({
   },
   controlsContainer: {
     flexDirection: "row",
-    justifyContent: "center",
+    alignItems: "center",
     marginHorizontal: 20,
     marginTop: 10,
-    marginBottom: 5,
+    marginBottom: 10,
   },
   searchBarContainer: {
     flexDirection: "row",
@@ -457,6 +474,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.lightGray,
     paddingHorizontal: 15,
+    marginRight: 10,
   },
   searchIcon: {
     marginRight: 10,
@@ -467,54 +485,17 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.black,
   },
-  dropdownsWrapper: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginHorizontal: 20,
-  },
-  dropdownContainer: {
-    flex: 1,
-    zIndex: 10,
-    marginBottom: 10,
-    marginRight: 10,
-  },
-  dropdownButton: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: 12,
-    paddingHorizontal: 15,
+  filterButton: {
+    padding: 8,
     backgroundColor: colors.white,
-    borderRadius: 15,
+    borderRadius: 20,
     borderWidth: 1,
     borderColor: colors.lightGray,
-  },
-  dropdownButtonText: {
-    fontSize: 14,
-    fontWeight: "bold",
-    color: colors.black,
-  },
-  dropdownList: {
-    maxHeight: 200,
-    backgroundColor: colors.white,
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: colors.lightGray,
-    marginTop: 5,
     shadowColor: colors.shadowColor,
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 3,
+    shadowOpacity: 0.1,
+    shadowRadius: 2,
     elevation: 3,
-  },
-  dropdownItem: {
-    padding: 15,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.lightGray,
-  },
-  dropdownItemText: {
-    fontSize: 14,
-    color: colors.black,
   },
   scrollViewContent: {
     paddingHorizontal: 20,
@@ -627,5 +608,81 @@ const styles = StyleSheet.create({
     borderLeftWidth: 40,
     borderTopColor: "rgba(0,0,0,0.1)",
     borderLeftColor: "transparent",
+  },
+  // Modal Styles
+  centeredView: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: "rgba(0,0,0,0.5)",
+  },
+  modalView: {
+    width: "85%",
+    backgroundColor: colors.white,
+    borderRadius: 20,
+    padding: 25,
+    alignItems: "center",
+    shadowColor: "#000",
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.25,
+    shadowRadius: 4,
+    elevation: 5,
+  },
+  modalTitle: {
+    fontSize: 22,
+    fontWeight: "bold",
+    marginBottom: 15,
+    color: colors.darkGreen,
+  },
+  modalScrollView: {
+    maxHeight: 300,
+    width: "100%",
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: "bold",
+    color: colors.black,
+    marginTop: 15,
+    marginBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.lightGray,
+    paddingBottom: 5,
+  },
+  modalOption: {
+    paddingVertical: 12,
+    paddingHorizontal: 15,
+    borderRadius: 10,
+    marginVertical: 5,
+    borderWidth: 1,
+    borderColor: colors.lightGray,
+  },
+  selectedOption: {
+    backgroundColor: colors.lightGreen,
+    borderColor: colors.darkGreen,
+  },
+  modalOptionText: {
+    fontSize: 14,
+    color: colors.black,
+  },
+  selectedOptionText: {
+    fontWeight: "bold",
+    color: colors.darkGreen,
+  },
+  closeButton: {
+    backgroundColor: colors.green,
+    borderRadius: 10,
+    padding: 12,
+    elevation: 2,
+    marginTop: 20,
+    width: "100%",
+    alignItems: "center",
+  },
+  closeButtonText: {
+    color: colors.white,
+    fontWeight: "bold",
+    fontSize: 16,
   },
 });

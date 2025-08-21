@@ -50,11 +50,11 @@
         "projectId": "bf84c5cf-bc8d-4eff-8f01-6d5e562b51aa"
       }
     },
-    "runtimeVersion": {
-      "policy": "appVersion"
-    },
+    "runtimeVersion": "1",
     "updates": {
-      "url": "https://u.expo.dev/bf84c5cf-bc8d-4eff-8f01-6d5e562b51aa"
-    }
+      "url": "https://u.expo.dev/bf84c5cf-bc8d-4eff-8f01-6d5e562b51aa",
+      "fallbackToCacheTimeout": 0
+    },
+    "owner": "roshansaiketham"
   }
 }

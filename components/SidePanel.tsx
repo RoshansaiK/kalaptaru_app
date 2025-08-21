@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React from "react";
 import {
   StyleSheet,
   View,
@@ -6,6 +6,8 @@ import {
   TouchableOpacity,
   Dimensions,
   Image,
+  Alert,
+  ScrollView,
 } from "react-native";
 import Animated, {
   useSharedValue,
@@ -16,10 +18,10 @@ import Animated, {
 import { FontAwesome } from "@expo/vector-icons";
 import { useAuth } from "../context/AuthContext";
 import { supabase } from "../utils/supabase";
+import * as Updates from "expo-updates";
 
 import { Link, useRouter } from "expo-router";
 
-// Increased panel height to 50% of the screen height
 const { height } = Dimensions.get("window");
 const PANEL_HEIGHT = height * 0.5;
 
@@ -66,6 +68,43 @@ const SidePanel = ({ mobileNumber, isOpen, onClose }: SidePanelProps) => {
     }
   };
 
+  const checkUpdate = async () => {
+    try {
+      const update = await Updates.checkForUpdateAsync();
+      if (update.isAvailable) {
+        Alert.alert(
+          "Update Available",
+          "A new version of the app is available. Do you want to download and install it now?",
+          [
+            { text: "Cancel", style: "cancel" },
+            {
+              text: "Download",
+              onPress: async () => {
+                await Updates.fetchUpdateAsync();
+                Alert.alert(
+                  "Update Downloaded",
+                  "The app will now restart to apply the update.",
+                  [{ text: "OK", onPress: () => Updates.reloadAsync() }]
+                );
+              },
+            },
+          ]
+        );
+      } else {
+        Alert.alert(
+          "No Updates",
+          "You are running the latest version of the app."
+        );
+      }
+    } catch (e) {
+      console.error("Error checking for update:", e);
+      Alert.alert(
+        "Error",
+        "Could not check for updates. Please try again later."
+      );
+    }
+  };
+
   return (
     <>
       {isOpen && <TouchableOpacity style={styles.overlay} onPress={onClose} />}
@@ -78,36 +117,44 @@ const SidePanel = ({ mobileNumber, isOpen, onClose }: SidePanelProps) => {
         </View>
         <View style={styles.panelContent}>
           <Text style={styles.mobileNumberText}>{mobileNumber}</Text>
-          <Link href="/(auth)/update-profile" asChild>
-            <TouchableOpacity style={styles.menuItem}>
-              <FontAwesome
-                name="user-circle-o"
-                size={20}
-                color={colors.green}
-              />
-              <Text style={styles.menuItemText}>Update Profile</Text>
+          <ScrollView contentContainerStyle={styles.scrollContent}>
+            <Link href="/(auth)/update-profile" asChild>
+              <TouchableOpacity style={styles.menuItem}>
+                <FontAwesome
+                  name="user-circle-o"
+                  size={20}
+                  color={colors.green}
+                />
+                <Text style={styles.menuItemText}>Update Profile</Text>
+              </TouchableOpacity>
+            </Link>
+            <Link href="/fav" asChild>
+              <TouchableOpacity style={styles.menuItem}>
+                <FontAwesome name="heart-o" size={20} color={colors.green} />
+                <Text style={styles.menuItemText}>Wishlist</Text>
+              </TouchableOpacity>
+            </Link>
+            <Link href="/cart" asChild>
+              <TouchableOpacity style={styles.menuItem}>
+                <FontAwesome
+                  name="shopping-cart"
+                  size={20}
+                  color={colors.green}
+                />
+                <Text style={styles.menuItemText}>Cart</Text>
+              </TouchableOpacity>
+            </Link>
+          </ScrollView>
+          <View style={styles.bottomMenu}>
+            <TouchableOpacity style={styles.menuItem} onPress={handleLogout}>
+              <FontAwesome name="sign-out" size={20} color={colors.green} />
+              <Text style={styles.menuItemText}>Logout</Text>
             </TouchableOpacity>
-          </Link>
-          <Link href="/fav" asChild>
-            <TouchableOpacity style={styles.menuItem}>
-              <FontAwesome name="heart-o" size={20} color={colors.green} />
-              <Text style={styles.menuItemText}>Wishlist</Text>
+            <TouchableOpacity style={styles.menuItem} onPress={checkUpdate}>
+              <FontAwesome name="refresh" size={20} color={colors.green} />
+              <Text style={styles.menuItemText}>Check for Updates</Text>
             </TouchableOpacity>
-          </Link>
-          <Link href="/cart" asChild>
-            <TouchableOpacity style={styles.menuItem}>
-              <FontAwesome
-                name="shopping-cart"
-                size={20}
-                color={colors.green}
-              />
-              <Text style={styles.menuItemText}>Cart</Text>
-            </TouchableOpacity>
-          </Link>
-          <TouchableOpacity style={styles.menuItem} onPress={handleLogout}>
-            <FontAwesome name="sign-out" size={20} color={colors.green} />
-            <Text style={styles.menuItemText}>Logout</Text>
-          </TouchableOpacity>
+          </View>
         </View>
       </Animated.View>
     </>
@@ -160,7 +207,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     borderBottomLeftRadius: 30,
     borderBottomRightRadius: 30,
-    overflow: "hidden",
   },
   mobileNumberText: {
     fontSize: 18,
@@ -168,6 +214,9 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginBottom: 20,
     color: colors.black,
+  },
+  scrollContent: {
+    paddingBottom: 20, // Add padding to make the last item fully visible
   },
   menuItem: {
     flexDirection: "row",
@@ -180,6 +229,12 @@ const styles = StyleSheet.create({
     marginLeft: 15,
     fontSize: 16,
     color: colors.black,
+  },
+  bottomMenu: {
+    marginTop: "auto", // Push this view to the bottom
+    borderTopWidth: 1,
+    borderTopColor: colors.lightGreen,
+    paddingTop: 10,
   },
 });
 
